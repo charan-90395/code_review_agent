@@ -148,6 +148,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\codereview\scripts\check.
 | `POST /tools/analyze` | Runs static tools only (`ruff`, `bandit`, `chunk_code`, `get_code_metrics`) |
 | `POST /review` | Runs the full agentic review and returns `ReviewResult` + `trace` |
 | `POST /review/stream` | Streams live `AgentEvent` updates via SSE, ending with `event: result` |
+| `POST /files/extract-zip` | Extracts and filters safe UTF-8 source files from a raw `.zip` upload in memory |
+| `POST /files/fetch-github` | Fetches a public GitHub file or PR diff (`github.com` / `raw.githubusercontent.com` only) |
+| `POST /review/batch/estimate` | Estimates LLM call usage and threshold warnings for selected batch files |
+| `POST /review/batch/stream` | Sequentially streams multi-file batch reviews over SSE under a single `ReviewGuard` |
+| `POST /reports/batch` | Generates combined `markdown`, `json`, or `sarif` batch reports |
 | `GET /samples` | Lists demo samples (`buggy_app`, `sample_diff`, `clean_app`) |
 | `GET /samples/{id}` | Returns sample metadata and content (with path-traversal protection) |
 | `GET /reviews` | Lists saved review history (paginated, newest first, filterable) |
@@ -167,6 +172,15 @@ In the **Findings** tab, **Download patch** exports a unified `.patch` file for 
 ### Parallel Specialists (`SPECIALIST_CONCURRENCY`)
 
 Set `SPECIALIST_CONCURRENCY` (1–4, default `2`) and `SPECIALIST_STAGGER_SECONDS` (default `0.5`) in `backend/.env`. Setting `SPECIALIST_CONCURRENCY=1` runs specialists sequentially. Higher concurrency can trigger free-tier Gemini `429`/`503` rate limits; a shared semaphore and shared backoff coordinate workers.
+
+### Batch Review (Zip Upload & GitHub PR/File Fetch)
+
+Switch the input source toggle above the editor between **Single file**, **Zip upload**, and **GitHub URL**:
+
+- **Zip upload (`POST /files/extract-zip`)**: Sends raw `.zip` bytes (`Content-Type: application/zip`, max `MAX_ZIP_BYTES` = 2 MB) and extracts up to `MAX_ZIP_ENTRIES` (500) entries completely in memory. Rejects encrypted, corrupt, or oversized archives, and skips symlinks, path traversal, ignored directories (`node_modules/`, `.git/`, `.venv/`, `dist/`, `build/`), binaries/NUL bytes, minified files, and compression-ratio zip bombs.
+- **GitHub URL (`POST /files/fetch-github`)**: Fetches public GitHub blob/raw files and PR diffs (`github.com`, `api.github.com`, `raw.githubusercontent.com` over HTTPS only). Validates resolved DNS IPs against loopback/private/link-local/reserved ranges on every request and redirect hop (max 3 redirects), with a `GITHUB_MAX_BYTES` (1 MB) streaming cap. Set `GITHUB_FETCH_ENABLED=false` to disable (`403`).
+- **Batch streaming & budget (`POST /review/batch/stream`)**: Reviews up to `MAX_FILES_PER_BATCH` (10) selected files sequentially under a single `ReviewGuard` lock with a shared `MAX_LLM_CALLS_PER_BATCH` (40) budget, `BATCH_TIMEOUT_SECONDS` (600s), and `BATCH_FILE_COOLDOWN_SECONDS` (2s) inter-file pause. Estimates over 20 LLM calls require explicit confirmation in the UI.
+- **Combined Batch Results & Export**: Browse the sorted file tree (per-file trace, findings, and read-only code preview) or switch to **Batch summary** for the combined risk score, worst files, skipped/failed lists, and **Download Markdown / JSON / SARIF** via `POST /reports/batch`.
 
 ### CLI Usage (`python -m codereview`)
 

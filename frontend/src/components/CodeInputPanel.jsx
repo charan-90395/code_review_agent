@@ -1,8 +1,22 @@
 import { useMemo } from 'react'
+import { BatchSourcePanel } from './BatchSourcePanel'
 import { CodeEditor } from './CodeEditor'
 import './CodeInputPanel.css'
 
 export function CodeInputPanel({
+  sourceMode = 'single',
+  onSourceModeChange,
+  apiBaseUrl = '',
+  batchLimits,
+  onRunBatch,
+  onStopBatch,
+  onClearBatch,
+  onRetryBatch,
+  batchRunning = false,
+  batchReadOnly = false,
+  batchCooldownSeconds = 0,
+  batchRunError = '',
+  batchCanRetry = false,
   code,
   onCodeChange,
   filename,
@@ -52,27 +66,102 @@ export function CodeInputPanel({
     <section className="panel input-panel" aria-label="Code input">
       <div className="panel-header">
         <h2 className="panel-title">Input</h2>
-        <div className="mode-toggle" role="group" aria-label="Review mode">
-          <button
-            type="button"
-            className={`mode-btn ${mode === 'code' ? 'active' : ''}`}
-            aria-pressed={mode === 'code'}
-            disabled={isRunning}
-            onClick={() => onModeChange('code')}
-          >
-            Code
-          </button>
-          <button
-            type="button"
-            className={`mode-btn ${mode === 'diff' ? 'active' : ''}`}
-            aria-pressed={mode === 'diff'}
-            disabled={isRunning}
-            onClick={() => onModeChange('diff')}
-          >
-            Diff
-          </button>
-        </div>
+        {onSourceModeChange && (
+          <div className="source-switch" role="group" aria-label="Input source">
+            <button
+              type="button"
+              className={`mode-btn ${sourceMode === 'single' ? 'active' : ''}`}
+              aria-pressed={sourceMode === 'single'}
+              disabled={isRunning || batchRunning}
+              onClick={() => onSourceModeChange('single')}
+            >
+              Single file
+            </button>
+            <button
+              type="button"
+              className={`mode-btn ${sourceMode === 'zip' ? 'active' : ''}`}
+              aria-pressed={sourceMode === 'zip'}
+              disabled={isRunning || batchRunning}
+              onClick={() => onSourceModeChange('zip')}
+            >
+              Zip upload
+            </button>
+            <button
+              type="button"
+              className={`mode-btn ${sourceMode === 'github' ? 'active' : ''}`}
+              aria-pressed={sourceMode === 'github'}
+              disabled={isRunning || batchRunning}
+              onClick={() => onSourceModeChange('github')}
+            >
+              GitHub URL
+            </button>
+          </div>
+        )}
+        {sourceMode === 'single' && (
+          <div className="mode-toggle" role="group" aria-label="Review mode">
+            <button
+              type="button"
+              className={`mode-btn ${mode === 'code' ? 'active' : ''}`}
+              aria-pressed={mode === 'code'}
+              disabled={isRunning}
+              onClick={() => onModeChange('code')}
+            >
+              Code
+            </button>
+            <button
+              type="button"
+              className={`mode-btn ${mode === 'diff' ? 'active' : ''}`}
+              aria-pressed={mode === 'diff'}
+              disabled={isRunning}
+              onClick={() => onModeChange('diff')}
+            >
+              Diff
+            </button>
+          </div>
+        )}
       </div>
+
+      {sourceMode !== 'single' ? (
+        <>
+          <BatchSourcePanel
+            sourceMode={sourceMode}
+            apiBaseUrl={apiBaseUrl}
+            batchLimits={batchLimits}
+            isRunning={batchRunning}
+            cooldownSeconds={batchCooldownSeconds}
+            runError={batchRunError}
+            canRetry={batchCanRetry}
+            onRunBatch={onRunBatch}
+            onStopBatch={onStopBatch}
+            onClearBatch={onClearBatch}
+            onRetryBatch={onRetryBatch}
+          />
+          {batchReadOnly && (
+            <div className="editor-section batch-readonly-preview">
+              <div className="editor-top-bar">
+                <label id="code-editor-label" className="field-label">
+                  {filename || editorLabel} (read-only)
+                </label>
+              </div>
+              <CodeEditor
+                code={code}
+                onChange={() => {}}
+                language={language}
+                detectedLanguage={detectedLanguage}
+                filename={filename}
+                mode={mode}
+                theme={theme}
+                disabled={true}
+                ariaLabel={editorLabel}
+                findings={findings}
+                highlightedRange={highlightedRange}
+                onSelectFinding={onSelectFinding}
+              />
+            </div>
+          )}
+        </>
+      ) : (
+        <>
 
       <div className="field-group">
         <label className="field-label" htmlFor="sample-picker">
@@ -229,6 +318,8 @@ export function CodeInputPanel({
         <p className="inline-error run-feedback" role="alert">
           {runError}
         </p>
+      )}
+        </>
       )}
     </section>
   )

@@ -5,16 +5,19 @@ export function getEditorElement(label = 'Source code') {
 }
 
 export async function waitForCodeMirrorReady(label = 'Source code') {
-  await waitFor(() => {
-    const cmEditor = document.querySelector('.cm-editor')
-    if (!cmEditor) {
-      throw new Error('CodeMirror .cm-editor element did not mount')
-    }
-    const el = screen.getByLabelText(label)
-    if (!el.__cmView) {
-      throw new Error('CodeMirror view instance not attached')
-    }
-  })
+  await waitFor(
+    () => {
+      const cmEditor = document.querySelector('.cm-editor')
+      if (!cmEditor) {
+        throw new Error('CodeMirror .cm-editor element did not mount')
+      }
+      const el = screen.getByLabelText(label)
+      if (!el.__cmView) {
+        throw new Error('CodeMirror view instance not attached')
+      }
+    },
+    { timeout: 8000 },
+  )
   return screen.getByLabelText(label)
 }
 

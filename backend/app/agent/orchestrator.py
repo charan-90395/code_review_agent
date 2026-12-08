@@ -116,13 +116,19 @@ def run_review(
     settings: Settings | None = None,
     cancel_event: threading.Event | None = None,
     live_event_sink: Optional[Callable[[AgentEvent], None]] = None,
+    max_llm_calls_override: Optional[int] = None,
 ) -> Iterator[AgentEvent]:
     """Execute the full agentic code review pipeline and yield AgentEvent steps."""
     cfg = settings or get_settings()
     client = llm_client or get_llm_client(cfg)
+    effective_max_calls = (
+        min(cfg.max_llm_calls_per_review, max(0, max_llm_calls_override))
+        if max_llm_calls_override is not None
+        else cfg.max_llm_calls_per_review
+    )
     state = ReviewRunState(
         start_time=time.monotonic(),
-        max_llm_calls=cfg.max_llm_calls_per_review,
+        max_llm_calls=effective_max_calls,
         agent_timeout_seconds=cfg.agent_timeout_seconds,
         review_timeout_seconds=cfg.review_timeout_seconds,
         llm_max_retries=cfg.llm_max_retries,

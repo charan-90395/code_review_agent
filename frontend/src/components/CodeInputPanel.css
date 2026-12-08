@@ -1,8 +1,14 @@
-.mode-toggle {
+.mode-toggle,
+.source-switch {
   display: inline-flex;
   background: var(--surface-subtle);
   padding: 3px;
   border-radius: var(--radius-lg);
+  flex-wrap: wrap;
+}
+
+.batch-readonly-preview {
+  margin-top: var(--space-3);
 }
 
 .mode-btn {

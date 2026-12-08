@@ -133,3 +133,96 @@ def to_sarif(result: ReviewResult, filename: str = "snippet.py") -> dict[str, An
             }
         ],
     }
+
+
+def combine_results(file_results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate counts_by_severity, counts_by_category, and totals across batch files."""
+    counts_by_severity: dict[str, int] = {}
+    counts_by_category: dict[str, int] = {}
+    total_findings = 0
+    total_llm_calls = 0
+    degraded_files: list[str] = []
+
+    for entry in file_results:
+        path = str(entry.get("path") or "unknown")
+        res = entry.get("result")
+        res_dict = res.model_dump() if isinstance(res, ReviewResult) else dict(res or {})
+        findings = res_dict.get("findings") or []
+        total_findings += len(findings)
+        total_llm_calls += int(res_dict.get("llm_calls_used") or 0)
+        if res_dict.get("degraded"):
+            degraded_files.append(path)
+        for sev, count in (res_dict.get("counts_by_severity") or {}).items():
+            counts_by_severity[sev] = counts_by_severity.get(sev, 0) + int(count)
+        for cat, count in (res_dict.get("counts_by_category") or {}).items():
+            counts_by_category[cat] = counts_by_category.get(cat, 0) + int(count)
+
+    return {
+        "file_count": len(file_results),
+        "total_findings": total_findings,
+        "counts_by_severity": counts_by_severity,
+        "counts_by_category": counts_by_category,
+        "total_llm_calls_used": total_llm_calls,
+        "degraded_files": degraded_files,
+    }
+
+
+def to_markdown_batch(file_results: list[dict[str, Any]]) -> str:
+    """Format a combined Markdown report across multiple reviewed files."""
+    agg = combine_results(file_results)
+    lines: list[str] = [
+        "# CodeReview Agent — Batch Review Report",
+        "",
+        f"- **Files reviewed:** {agg['file_count']}",
+        f"- **Total findings:** {agg['total_findings']}",
+        f"- **By severity:** {agg['counts_by_severity']}",
+        f"- **By category:** {agg['counts_by_category']}",
+        f"- **LLM calls used:** {agg['total_llm_calls_used']}",
+        "",
+    ]
+    if agg["degraded_files"]:
+        lines.append(f"- **Degraded files:** {', '.join(agg['degraded_files'])}")
+        lines.append("")
+
+    for entry in file_results:
+        path = str(entry.get("path") or "unknown")
+        res = entry.get("result")
+        res_obj = res if isinstance(res, ReviewResult) else ReviewResult.model_validate(res)
+        lines.append(to_markdown(res_obj, filename=path))
+        lines.append("---")
+        lines.append("")
+
+    return "\n".join(lines)
+
+
+def to_sarif_batch(file_results: list[dict[str, Any]]) -> dict[str, Any]:
+    """Format a combined SARIF 2.1.0 report with one run and per-file artifact URIs."""
+    rules_by_id: dict[str, dict[str, Any]] = {}
+    all_results: list[dict[str, Any]] = []
+
+    for entry in file_results:
+        path = str(entry.get("path") or "unknown")
+        res = entry.get("result")
+        res_obj = res if isinstance(res, ReviewResult) else ReviewResult.model_validate(res)
+        single = to_sarif(res_obj, filename=path)
+        run = single["runs"][0]
+        for rule in run["tool"]["driver"]["rules"]:
+            if rule["id"] not in rules_by_id:
+                rules_by_id[rule["id"]] = rule
+        all_results.extend(run["results"])
+
+    return {
+        "$schema": SARIF_SCHEMA,
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "CodeReview Agent",
+                        "rules": list(rules_by_id.values()),
+                    }
+                },
+                "results": all_results,
+            }
+        ],
+    }

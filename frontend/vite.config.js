@@ -24,6 +24,14 @@ export default defineConfig({
         target: PROXY_TARGET,
         changeOrigin: true,
       },
+      '/files': {
+        target: PROXY_TARGET,
+        changeOrigin: true,
+      },
+      '/reports': {
+        target: PROXY_TARGET,
+        changeOrigin: true,
+      },
       '/config': {
         target: PROXY_TARGET,
         changeOrigin: true,

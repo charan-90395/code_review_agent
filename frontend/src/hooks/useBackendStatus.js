@@ -8,6 +8,12 @@ export function useBackendStatus(apiBaseUrl = '') {
   const [llmMode, setLlmMode] = useState(null)
   const [modelName, setModelName] = useState('')
   const [maxCodeChars, setMaxCodeChars] = useState(DEFAULT_MAX_CODE_CHARS)
+  const [batchLimits, setBatchLimits] = useState({
+    maxFilesPerBatch: 10,
+    maxZipBytes: 2_000_000,
+    maxLlmCallsPerBatch: 40,
+    githubFetchEnabled: true,
+  })
 
   const checkBackendStatus = useCallback(async () => {
     try {
@@ -28,6 +34,12 @@ export function useBackendStatus(apiBaseUrl = '') {
           if (typeof cfg.max_code_chars === 'number') {
             setMaxCodeChars(cfg.max_code_chars)
           }
+          setBatchLimits({
+            maxFilesPerBatch: cfg.max_files_per_batch ?? 10,
+            maxZipBytes: cfg.max_zip_bytes ?? 2_000_000,
+            maxLlmCallsPerBatch: cfg.max_llm_calls_per_batch ?? 40,
+            githubFetchEnabled: cfg.github_fetch_enabled !== false,
+          })
         }
       } else {
         setLlmMode(null)
@@ -72,6 +84,7 @@ export function useBackendStatus(apiBaseUrl = '') {
     llmMode,
     modelName,
     maxCodeChars,
+    batchLimits,
     refreshBackendStatus: checkBackendStatus,
   }
 }

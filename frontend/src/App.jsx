@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
 import './App.css'
 import { AgentTraceTab } from './components/AgentTraceTab'
+import { BatchResultsView } from './components/BatchResultsView'
 import { CodeInputPanel } from './components/CodeInputPanel'
 import { FindingsTab } from './components/FindingsTab'
 import { Header } from './components/Header'
@@ -8,6 +9,7 @@ import { HistoryDrawer } from './components/HistoryDrawer'
 import { HowItWorks } from './components/HowItWorks'
 import { AVAILABLE_FIXTURES } from './fixtures'
 import { useBackendStatus } from './hooks/useBackendStatus'
+import { useBatchReview } from './hooks/useBatchReview'
 import {
   MAX_SPLIT_PERCENT,
   MIN_SPLIT_PERCENT,
@@ -57,6 +59,7 @@ function App() {
     llmMode,
     modelName,
     maxCodeChars,
+    batchLimits,
     refreshBackendStatus,
   } = useBackendStatus(API_BASE_URL)
   const {
@@ -86,6 +89,21 @@ function App() {
     touchActivity,
   } = useLiveReview(API_BASE_URL, { onStreamSuccess: refreshBackendStatus })
 
+  const {
+    batchState,
+    elapsedMs: batchElapsedMs,
+    idleSeconds: batchIdleSeconds,
+    runError: batchRunError,
+    canRetry: batchCanRetry,
+    cooldownSeconds: batchCooldownSeconds,
+    startBatchReview,
+    stopBatchReview,
+    resetBatch,
+    selectBatchFile,
+  } = useBatchReview(API_BASE_URL, { onStreamSuccess: refreshBackendStatus })
+
+  const [sourceMode, setSourceMode] = useState('single')
+  const lastBatchPayloadRef = useRef(null)
   const [code, setCode] = useState('')
   const [filename, setFilename] = useState('snippet.py')
   const [language, setLanguage] = useState('python')
@@ -95,6 +113,8 @@ function App() {
   const [activeTab, setActiveTab] = useState('trace')
 
   const isRunning = reviewState.status === 'running'
+  const isBatchRunning = batchState.status === 'running'
+  const anyRunning = isRunning || isBatchRunning
 
   const handleBeforeReplayStart = useCallback(() => {
     setHighlightedRange(null)
@@ -260,10 +280,60 @@ function App() {
     }
   }
 
+  function handleRunBatch(files) {
+    if (anyRunning) {
+      return
+    }
+    stopReplay()
+    setSavedViewInfo(null)
+    setHighlightedRange(null)
+    setSelectedFindingId(null)
+    lastBatchPayloadRef.current = files
+    startBatchReview(files)
+  }
+
+  function handleRetryBatch() {
+    if (!lastBatchPayloadRef.current || anyRunning) {
+      return
+    }
+    handleRunBatch(lastBatchPayloadRef.current)
+  }
+
+  function handleSourceModeChange(nextMode) {
+    if (anyRunning) {
+      return
+    }
+    setSourceMode(nextMode)
+    setHighlightedRange(null)
+    setSelectedFindingId(null)
+  }
+
   const activeFindings =
     reviewState.result?.findings || reviewState.liveFindings || []
   const findingsCount = activeFindings.length
   const totalDurationMs = reviewState.result?.duration_ms ?? elapsedMs
+
+  const isBatchMode = sourceMode !== 'single'
+  const batchReadOnly = isBatchMode && batchState.status !== 'idle'
+  const selectedBatchFile =
+    batchState.files.find((f) => f.index === batchState.selectedFileIndex) ||
+    batchState.files[0] ||
+    null
+  const editorCode = batchReadOnly ? selectedBatchFile?.content || '' : code
+  const editorFilename = batchReadOnly
+    ? selectedBatchFile?.path || 'batch-file'
+    : filename
+  const editorLanguage = batchReadOnly
+    ? selectedBatchFile?.language || 'auto'
+    : language
+  const editorMode = batchReadOnly
+    ? selectedBatchFile?.mode || 'code'
+    : mode
+  const editorFindings = batchReadOnly
+    ? selectedBatchFile?.result?.findings ||
+      selectedBatchFile?.reviewState?.liveFindings ||
+      []
+    : activeFindings
 
   return (
     <div className="app-shell">
@@ -314,19 +384,36 @@ function App() {
         style={{ '--split-left': `${splitPercent}%` }}
       >
         <CodeInputPanel
-          code={code}
+          sourceMode={sourceMode}
+          onSourceModeChange={handleSourceModeChange}
+          apiBaseUrl={API_BASE_URL}
+          batchLimits={batchLimits}
+          onRunBatch={handleRunBatch}
+          onStopBatch={stopBatchReview}
+          onClearBatch={() => {
+            resetBatch()
+            setHighlightedRange(null)
+            setSelectedFindingId(null)
+          }}
+          onRetryBatch={handleRetryBatch}
+          batchRunning={isBatchRunning}
+          batchReadOnly={batchReadOnly}
+          batchCooldownSeconds={batchCooldownSeconds}
+          batchRunError={batchRunError}
+          batchCanRetry={batchCanRetry}
+          code={editorCode}
           onCodeChange={(next) => {
             setCode(next)
             setHighlightedRange(null)
             setSelectedFindingId(null)
             clearRunError()
           }}
-          filename={filename}
+          filename={editorFilename}
           onFilenameChange={setFilename}
-          language={language}
+          language={editorLanguage}
           onLanguageChange={setLanguage}
           detectedLanguage={reviewState.detectedLanguage}
-          mode={mode}
+          mode={editorMode}
           onModeChange={setMode}
           maxCodeChars={maxCodeChars}
           samples={samples}
@@ -336,10 +423,10 @@ function App() {
           samplesError={samplesError}
           sampleContentLoading={sampleContentLoading}
           highlightedRange={highlightedRange}
-          findings={activeFindings}
+          findings={editorFindings}
           theme={theme}
           onSelectFinding={handleSelectFindingFromEditor}
-          isRunning={isRunning || Boolean(savedViewInfo)}
+          isRunning={anyRunning || Boolean(savedViewInfo)}
           cooldownSeconds={cooldownSeconds}
           runError={runError}
           canRetry={canRetry}
@@ -363,7 +450,27 @@ function App() {
         />
 
         <section className="panel results-panel" aria-label="Review results">
-          <div className="results-toolbar">
+          {isBatchMode && batchState.status !== 'idle' ? (
+            <BatchResultsView
+              batchState={batchState}
+              apiBaseUrl={API_BASE_URL}
+              maxLlmCallsPerBatch={batchLimits?.maxLlmCallsPerBatch ?? 40}
+              elapsedMs={batchElapsedMs}
+              idleSeconds={batchIdleSeconds}
+              canRetry={batchCanRetry}
+              onSelectFile={(index) => {
+                selectBatchFile(index)
+                setHighlightedRange(null)
+                setSelectedFindingId(null)
+              }}
+              onStopBatch={stopBatchReview}
+              onRetryBatch={handleRetryBatch}
+              onJumpToLines={handleJumpToLines}
+              highlightedRange={highlightedRange}
+            />
+          ) : (
+            <>
+              <div className="results-toolbar">
             <div className="tabs-bar" role="tablist" aria-label="Result views">
               <button
                 type="button"
@@ -519,6 +626,8 @@ function App() {
               </div>
             )}
           </div>
+            </>
+          )}
         </section>
       </main>
 

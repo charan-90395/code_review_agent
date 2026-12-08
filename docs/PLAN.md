@@ -16,5 +16,6 @@ This document outlines the build plan for the Code Review Agent prototype.
 12. **Multi-language static analyzers & language detection** — Add automatic language detection, pluggable `Analyzer` registry, isolated ESLint (JS/TS + security), optional Semgrep, generalized JS/TS chunking & metrics, and JS/TS samples.
 13. **Accuracy evaluation suite** — Labeled Python/JS dataset, prompt-injection test set, `evals/run_eval.py`, and committed mock baseline.
 14a. **Patch export, parallel specialists, CLI & SARIF** — Add unified `.patch` export & safe-fix preview, bounded parallel specialists with atomic budget/backoff, `reports.py` (Markdown + SARIF 2.1.0), and `python -m codereview` CLI.
-14b. **GitHub / GitLab PR integration (planned)** — Fetch PR diffs directly and post inline review comments.
-15. **Multi-language static analyzers & UI export polish (planned)** — Reuse `reports.py` for UI SARIF/Markdown export and extend static analyzers.
+14b. **Batch backend: safe Zip upload, GitHub PR/file fetch, batch SSE & combined reports** — In-memory Zip extraction, SSRF-hardened GitHub fetch, sequential `POST /review/batch/stream` under single `ReviewGuard` + shared LLM budget, and `POST /reports/batch` (Markdown/JSON/SARIF).
+14c. **Batch frontend: multi-file input, live batch trace & combined summary** — `Single file` / `Zip upload` / `GitHub URL` mode switcher, file picker + LLM estimate confirmation, sorted batch file tree, combined risk dashboard, and combined report export.
+15. **UI export polish & deployment hardening (next)** — Reuse `reports.py` for single-file UI export and extend deployment/static analyzer polish.
