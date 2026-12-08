@@ -325,6 +325,7 @@ function App() {
           onFilenameChange={setFilename}
           language={language}
           onLanguageChange={setLanguage}
+          detectedLanguage={reviewState.detectedLanguage}
           mode={mode}
           onModeChange={setMode}
           maxCodeChars={maxCodeChars}

@@ -19,3 +19,9 @@ def isolate_review_db(
         yield db_file
     finally:
         get_settings.cache_clear()
+
+
+@pytest.fixture(autouse=True)
+def disable_real_eslint_in_tests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep pytest independent of local Node/ESLint installations."""
+    monkeypatch.setattr("app.tools.analyzers.eslint_analyzer.shutil.which", lambda _: None)

@@ -49,6 +49,8 @@ export const initialReviewState = {
   status: 'idle', // 'idle' | 'running' | 'done' | 'cancelled' | 'error'
   sourceLabel: '',
   meta: null,
+  detectedLanguage: null,
+  analyzerStatuses: [],
   events: [],
   agents: createInitialAgents(),
   plan: null,
@@ -226,19 +228,34 @@ export function reviewReducer(state, action) {
       const agents = appendAgentEvent(state.agents, payload, 'running', {
         durationMs: sumDuration(prevDur, payload?.duration_ms),
       })
+      const analyzerName = payload?.data?.analyzer
+      const analyzerStatuses = analyzerName
+        ? [
+            ...state.analyzerStatuses.filter((a) => a.name !== analyzerName),
+            {
+              name: analyzerName,
+              status: payload?.data?.status || (payload?.data?.ok ? 'ran' : 'skipped'),
+              reason: payload?.data?.reason || '',
+            },
+          ]
+        : state.analyzerStatuses
       return {
         ...state,
         events: [...state.events, payload],
         agents,
+        analyzerStatuses,
       }
     }
 
     case 'thinking': {
       const agents = appendAgentEvent(state.agents, payload, 'running')
+      const detectedLanguage =
+        payload?.data?.detected_language || state.detectedLanguage
       return {
         ...state,
         events: [...state.events, payload],
         agents,
+        detectedLanguage,
       }
     }
 

@@ -13,7 +13,7 @@ This document outlines the build plan for the Code Review Agent prototype.
 9. **Design tokens, light/dark theme, and frontend refactor** — Introduce CSS design tokens, flash-free light/dark theming, per-component stylesheets, redesigned header with theme/help controls, WCAG AA severity colors, and extracted hooks/helpers.
 10. **CodeMirror 6 editor, risk dashboard, and diff fixes** — Replace the textarea with lazy-loaded CodeMirror 6, severity gutter markers, resizable split, SVG severity donut + 0–100 risk score, grouping/sorting, and before/after fix diffs.
 11. **SQLite review history, comparison, and privacy controls** — Persist finished reviews in SQLite (`REVIEW_DB_PATH`), add history/settings endpoints, accessible History drawer, read-only replay, two-review comparison, and code-stripping privacy mode.
-12. **PR / multi-file diff & GitHub integration (planned)** — Fetch PR diffs and post inline review comments.
+12. **Multi-language static analyzers & language detection** — Add automatic language detection, pluggable `Analyzer` registry, isolated ESLint (JS/TS + security), optional Semgrep, generalized JS/TS chunking & metrics, and JS/TS samples.
 13. **Accuracy evaluation suite** — Labeled Python/JS dataset, prompt-injection test set, `evals/run_eval.py`, and committed mock baseline.
 14. **Multi-language static analyzers (planned)** — Add ESLint/Semgrep alongside Ruff and Bandit.
 15. **Configurable parallel specialists (planned)** — Support parallel specialist execution for higher-tier API quotas.

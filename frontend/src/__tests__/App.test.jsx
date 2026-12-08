@@ -274,6 +274,7 @@ describe('App full UI states and live streaming', () => {
     expect(screen.getByRole('button', { name: 'Run review' })).toBeEnabled()
   })
 
+  // Long multi-scenario test; CodeMirror and history UI make it slower than the 5s default.
   it('handles Stop mid-run, 429 cooldown countdown, 4xx inline error, and network Retry', async () => {
     let abortableReject
     const fetchMock = makeBasicFetchMock(async (url, init) => {
@@ -383,5 +384,5 @@ describe('App full UI states and live streaming', () => {
     expect(await screen.findAllByText(/Review cancelled/i)).toHaveLength(2)
     expect(screen.getByText('Live partial bug')).toBeInTheDocument()
     void abortableReject
-  })
+  }, 20000)
 })

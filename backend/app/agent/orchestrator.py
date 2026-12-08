@@ -17,7 +17,9 @@ from app.config import Settings, get_settings
 from app.llm.base import LLMCancelledError, LLMClient, LLMError
 from app.llm.factory import get_llm_client
 from app.schemas import Category, Finding, ReviewRequest, ReviewResult
+from app.tools.analyzers import get_analyzers_for
 from app.tools.diff_parser import rebuild_changed_code_with_context
+from app.tools.language import resolve_language
 from app.tools.registry import call_tool
 
 ALL_CATEGORIES: list[Category] = ["bug", "security", "performance", "style"]
@@ -149,7 +151,6 @@ def run_review(
         return
 
     target_filename = request.filename or "snippet.py"
-    target_language = request.language or "python"
     target_code = request.code
 
     if request.mode == "diff":
@@ -174,6 +175,18 @@ def run_review(
             warn_msg = "No unified diff hunks detected; reviewing raw input as plain text."
             state.warnings.append(warn_msg)
             yield make_event("warning", "orchestrator", warn_msg)
+
+    target_language = resolve_language(
+        filename=target_filename,
+        code=target_code,
+        explicit_language=request.language,
+    )
+    yield make_event(
+        "thinking",
+        "orchestrator",
+        f"Detected language: {target_language} ({target_filename}).",
+        data={"detected_language": target_language},
+    )
 
     total_lines = max(1, len(target_code.splitlines()))
 
@@ -210,36 +223,80 @@ def run_review(
         yield make_event("warning", "orchestrator", warn_msg)
     chunks = all_chunks[: cfg.max_chunks_reviewed]
 
-    call_evt, res_evt, ruff_res = _emit_tool(
-        "orchestrator",
-        "run_ruff",
-        {"code": target_code, "filename": target_filename, "language": target_language},
-        state,
-    )
-    yield call_evt
-    yield res_evt
-    static_findings: list[Finding] = [
-        Finding.model_validate(item) for item in (ruff_res.get("result") or [])
-    ]
+    analyzers = get_analyzers_for(target_language, settings=cfg)
+    static_findings: list[Finding] = []
+    seen_syntax: set[tuple[int | None, str]] = set()
+    analyzer_statuses: list[dict[str, str]] = []
 
-    call_evt, res_evt, bandit_res = _emit_tool(
-        "orchestrator",
-        "run_bandit",
-        {"code": target_code, "filename": target_filename, "language": target_language},
-        state,
-    )
-    yield call_evt
-    yield res_evt
-    bandit_findings = [
-        Finding.model_validate(item) for item in (bandit_res.get("result") or [])
-    ]
-    seen_syntax = {
-        (f.line_start, f.title) for f in static_findings if f.title.startswith("SyntaxError:")
-    }
-    for item in bandit_findings:
-        if item.title.startswith("SyntaxError:") and (item.line_start, item.title) in seen_syntax:
+    for analyzer in analyzers:
+        state.record_tool(analyzer.tool_name)
+        yield make_event(
+            "tool_call",
+            "orchestrator",
+            f"Running tool {analyzer.tool_name}.",
+            data={"tool": analyzer.tool_name, "analyzer": analyzer.name},
+        )
+        t0 = time.monotonic()
+        raw_findings = analyzer.run(target_code, filename=target_filename)
+        duration_ms = int((time.monotonic() - t0) * 1000)
+        analyzer_warnings = getattr(analyzer, "last_warnings", []) or []
+
+        if analyzer_warnings:
+            for warn_msg in analyzer_warnings:
+                state.warnings.append(warn_msg)
+                yield make_event("warning", "orchestrator", warn_msg)
+            analyzer_statuses.append(
+                {
+                    "name": analyzer.name,
+                    "status": "skipped",
+                    "reason": analyzer_warnings[0],
+                }
+            )
+            yield make_event(
+                "tool_result",
+                "orchestrator",
+                f"Tool {analyzer.tool_name} skipped: {analyzer_warnings[0]}",
+                data={
+                    "tool": analyzer.tool_name,
+                    "ok": False,
+                    "analyzer": analyzer.name,
+                    "status": "skipped",
+                    "reason": analyzer_warnings[0],
+                },
+                duration_ms=duration_ms,
+            )
             continue
-        static_findings.append(item)
+
+        analyzer_statuses.append({"name": analyzer.name, "status": "ran", "reason": ""})
+        for item in raw_findings:
+            if item.title.startswith("SyntaxError:"):
+                key = (item.line_start, item.title)
+                if key in seen_syntax:
+                    continue
+                seen_syntax.add(key)
+            static_findings.append(item)
+
+        yield make_event(
+            "tool_result",
+            "orchestrator",
+            f"Tool {analyzer.tool_name} completed ({len(raw_findings)} finding(s)).",
+            data={
+                "tool": analyzer.tool_name,
+                "ok": True,
+                "analyzer": analyzer.name,
+                "status": "ran",
+            },
+            duration_ms=duration_ms,
+        )
+
+    if not analyzers:
+        analyzer_statuses.append(
+            {
+                "name": "static",
+                "status": "skipped",
+                "reason": f"No static analyzers configured for '{target_language}'.",
+            }
+        )
 
     # Stage c) Plan (LLM call 1)
     if state.is_cancelled():

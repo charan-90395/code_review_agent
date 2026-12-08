@@ -10,10 +10,16 @@ FindingSource = Literal[
     "llm",
     "ruff",
     "bandit",
+    "eslint",
+    "semgrep",
     "ruff+bandit",
     "ruff+llm",
     "bandit+llm",
     "ruff+bandit+llm",
+    "eslint+llm",
+    "semgrep+llm",
+    "eslint+semgrep",
+    "eslint+semgrep+llm",
 ]
 ReviewMode = Literal["code", "diff"]
 

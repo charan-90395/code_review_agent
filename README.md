@@ -2,7 +2,18 @@
 
 **CodeReview Agent** is an agentic AI code review prototype built with FastAPI and React. An orchestrator agent coordinates deterministic static analysis tools (`ruff`, `bandit`, AST chunking, AST metrics) with four specialist LLM reviewers (**bug**, **security**, **performance**, **style**) and a **verifier** agent, streaming every reasoning step, tool call, warning, and finding to the UI over Server-Sent Events (SSE).
 
----
+### 3. Optional ESLint Analyzer (`backend/tools/eslint`)
+
+To enable static linting and security checks for JavaScript and TypeScript (`eslint`, `eslint-plugin-security`, `@typescript-eslint`), install the isolated tool dependencies:
+
+```powershell
+cd backend\tools\eslint
+npm install
+```
+
+Supported languages: `python` (`ruff`, `bandit`), `javascript` (`eslint`), `typescript` (`eslint`), `other` (line-block chunking + LLM review), and `auto` (automatic language detection from filename and content).
+
+If Node.js or `backend/tools/eslint/node_modules` is missing, ESLint degrades gracefully by emitting a warning event and continuing with LLM review. You can also set `SEMGREP_ENABLED=true` in `backend/.env` to enable the optional Semgrep analyzer (off by default; Semgrep can be unreliable on native Windows).
 
 ## Architecture
 
@@ -60,7 +71,18 @@ cd D:\codereview\frontend
 npm install
 ```
 
----
+### 3. Optional ESLint Analyzer (`backend/tools/eslint`)
+
+To enable static linting and security checks for JavaScript and TypeScript (`eslint`, `eslint-plugin-security`, `@typescript-eslint`), install the isolated tool dependencies:
+
+```powershell
+cd backend\tools\eslint
+npm install
+```
+
+Supported languages: `python` (`ruff`, `bandit`), `javascript` (`eslint`), `typescript` (`eslint`), `other` (line-block chunking + LLM review), and `auto` (automatic language detection from filename and content).
+
+If Node.js or `backend/tools/eslint/node_modules` is missing, ESLint degrades gracefully by emitting a warning event and continuing with LLM review. You can also set `SEMGREP_ENABLED=true` in `backend/.env` to enable the optional Semgrep analyzer (off by default; Semgrep can be unreliable on native Windows).
 
 ## Mock Mode vs. Gemini Live Mode
 
@@ -165,7 +187,7 @@ Each SSE frame is sent as `event: <type>` and `data: <json>`, with `: ping` hear
 ## Known Limitations
 
 - **Free-tier quota & HTTP 503s**: Free-tier Gemini keys have tight rate limits and occasional `503 UNAVAILABLE` spikes; retries/backoff and `ReviewGuard` (1 concurrent review + 3s cooldown) mitigate this, and incomplete runs are flagged `degraded: true`.
-- **Python-focused static analysis**: `ruff` and `bandit` run only on Python inputs; other languages return empty static lists and rely on line-block chunking + LLM review.
+- **Multi-language static analysis**: `ruff` and `bandit` run on Python inputs, `eslint` (with `eslint-plugin-security` and `@typescript-eslint`) runs on JavaScript/TypeScript inputs when installed in `backend/tools/eslint`, and `semgrep` is optionally available behind `SEMGREP_ENABLED=true`. Missing analyzers degrade gracefully with a warning event.
 - **Sequential specialist execution**: Specialists run sequentially in one review thread to respect free-tier rate limits and keep the stream deterministic, rather than in parallel.
 - **Planner reason targets**: Real LLM planners occasionally emit numeric chunk targets (such as `"0"`) in `reasons`; the UI filters plan reasons strictly to `bug`, `security`, `performance`, and `style`.
 

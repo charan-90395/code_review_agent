@@ -15,6 +15,7 @@ env/
 
 # Node
 node_modules/
+backend/tools/eslint/.tmp_runs/
 dist/
 dist-ssr/
 *.local

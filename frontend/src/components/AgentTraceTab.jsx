@@ -170,6 +170,26 @@ export function AgentTraceTab({
         </div>
       )}
 
+      {(state.detectedLanguage || (state.analyzerStatuses || []).length > 0) && (
+        <div className="trace-env-strip" aria-label="Language and analyzers">
+          {state.detectedLanguage && (
+            <span className="tag tag-accent">
+              Language: {state.detectedLanguage}
+            </span>
+          )}
+          {(state.analyzerStatuses || []).map((a) => (
+            <span
+              key={a.name}
+              className={`tag ${a.status === 'ran' ? 'tag-live' : 'tag-unverified'}`}
+              title={a.reason || undefined}
+            >
+              {a.name}: {a.status}
+              {a.status === 'skipped' && a.reason ? ` (${a.reason})` : ''}
+            </span>
+          ))}
+        </div>
+      )}
+
       {state.plan && (
         <div className="plan-card" aria-label="Review plan">
           <div className="plan-card-header">

@@ -42,6 +42,16 @@
   color: var(--tag-llm-text);
 }
 
+.tag-source-eslint {
+  background: var(--tag-ruff-bg);
+  color: var(--tag-ruff-text);
+}
+
+.tag-source-semgrep {
+  background: var(--tag-bandit-bg);
+  color: var(--tag-bandit-text);
+}
+
 .summary-strip {
   background: var(--surface-subtle);
   border: 1px solid var(--border-subtle);

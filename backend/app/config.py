@@ -39,6 +39,9 @@ class Settings(BaseModel):
     # SQLite review history database path (defaults to backend/data/reviews.db when empty)
     review_db_path: str = ""
 
+    # Optional Semgrep analyzer (off by default; can be unreliable on native Windows)
+    semgrep_enabled: bool = False
+
     @field_validator("llm_provider", mode="before")
     @classmethod
     def normalize_provider(cls, value: object) -> str:
@@ -105,6 +108,8 @@ def load_settings() -> Settings:
         review_cooldown_seconds=float(os.getenv("REVIEW_COOLDOWN_SECONDS", "3")),
         mock_fail_agents=os.getenv("MOCK_FAIL_AGENTS", ""),
         review_db_path=os.getenv("REVIEW_DB_PATH", ""),
+        semgrep_enabled=os.getenv("SEMGREP_ENABLED", "false").strip().lower()
+        in {"1", "true", "yes", "on"},
     )
 
 

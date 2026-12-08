@@ -53,8 +53,10 @@ Event types emitted during a review:
 
 - `"ruff"` — reported by Ruff
 - `"bandit"` — reported by Bandit
+- `"eslint"` — reported by ESLint (JavaScript / TypeScript)
+- `"semgrep"` — reported by Semgrep (when `SEMGREP_ENABLED=true`)
 - `"llm"` — reported by an LLM specialist
-- `"ruff+bandit"`, `"ruff+llm"`, `"bandit+llm"`, `"ruff+bandit+llm"` — merged finding corroborated by multiple sources
+- `"ruff+bandit"`, `"ruff+llm"`, `"bandit+llm"`, `"ruff+bandit+llm"`, `"eslint+llm"`, `"semgrep+llm"`, `"eslint+semgrep"`, `"eslint+semgrep+llm"` — merged finding corroborated by multiple sources
 
 ## Dev-Only Failure Simulation (`MOCK_FAIL_AGENTS`)
 

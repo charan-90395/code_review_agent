@@ -174,11 +174,31 @@ def build_specialist_prompts(
         "performance": "inefficient nested loops, repeated lookups, unnecessary allocations, O(n^2) hotspots, blocking I/O",
         "style": "unused imports/variables, overly long or deeply nested functions, readability, maintainability",
     }
+    language_hints: dict[str, str] = {
+        "javascript": (
+            "JavaScript-specific checks: prototype pollution (__proto__/Object.assign), "
+            "innerHTML/document.write XSS, eval/new Function, unhandled promises, == vs ===, "
+            "async/await misuse, and missing null/undefined checks."
+        ),
+        "typescript": (
+            "TypeScript-specific checks: unsafe 'any' types, unsafe 'as' type casts, "
+            "non-null assertions (!.), prototype pollution, innerHTML/XSS, eval/new Function, "
+            "unhandled promises, and async/await misuse."
+        ),
+        "python": (
+            "Python-specific checks: bare excepts, mutable default arguments, unclosed files, "
+            "SQL f-string/% interpolation, eval/exec, and quadratic loops."
+        ),
+    }
+    lang_hint = language_hints.get((language or "").lower(), "")
     system = (
         f"You are the '{category}' Specialist Code Reviewer focusing on: {focus_map[category]}.\n"
-        "You may either:\n"
+        + (f"{lang_hint}\n" if lang_hint else "")
+        + "You may either:\n"
         '1) Call an allowed tool (`get_code_metrics` only) by returning '
-        '{"action": "tool", "tool": "get_code_metrics", "args": {"code": "...", "language": "python"}, "thinking": "..."}\n'
+        '{"action": "tool", "tool": "get_code_metrics", "args": {"code": "...", "language": "'
+        + (language or "python")
+        + '"}, "thinking": "..."}\n'
         '2) Return your final findings by returning '
         '{"action": "final", "thinking": "...", "findings": [...]}\n'
         f"Allowed tools: get_code_metrics ONLY (remaining tool calls: {remaining_tool_calls} of {max_tool_calls}).\n"

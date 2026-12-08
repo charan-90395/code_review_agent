@@ -2,10 +2,32 @@ import { lazy, Suspense } from 'react'
 
 const LazyCodeMirrorView = lazy(() => import('./CodeMirrorView'))
 
+function inferEditorLanguage(language, detectedLanguage, filename) {
+  if (language && language !== 'auto') {
+    return language
+  }
+  if (detectedLanguage && detectedLanguage !== 'auto') {
+    return detectedLanguage
+  }
+  const lower = String(filename || '').toLowerCase()
+  if (lower.endsWith('.ts') || lower.endsWith('.tsx') || lower.endsWith('.mts')) {
+    return 'typescript'
+  }
+  if (lower.endsWith('.js') || lower.endsWith('.jsx') || lower.endsWith('.mjs')) {
+    return 'javascript'
+  }
+  if (lower.endsWith('.py') || lower.endsWith('.pyi')) {
+    return 'python'
+  }
+  return 'python'
+}
+
 export function CodeEditor({
   code,
   onChange,
   language = 'python',
+  detectedLanguage = null,
+  filename = '',
   mode = 'code',
   theme = 'light',
   disabled = false,
@@ -15,6 +37,7 @@ export function CodeEditor({
   highlightedRange = null,
   onSelectFinding,
 }) {
+  const effectiveLanguage = inferEditorLanguage(language, detectedLanguage, filename)
   return (
     <div className="editor-frame">
       <Suspense
@@ -34,7 +57,7 @@ export function CodeEditor({
         <LazyCodeMirrorView
           code={code}
           onChange={onChange}
-          language={language}
+          language={effectiveLanguage}
           mode={mode}
           theme={theme}
           disabled={disabled}

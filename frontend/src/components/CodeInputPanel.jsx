@@ -9,6 +9,7 @@ export function CodeInputPanel({
   onFilenameChange,
   language,
   onLanguageChange,
+  detectedLanguage,
   mode,
   onModeChange,
   maxCodeChars,
@@ -134,6 +135,7 @@ export function CodeInputPanel({
             <option value="python">Python</option>
             <option value="javascript">JavaScript</option>
             <option value="typescript">TypeScript</option>
+            <option value="auto">Auto-detect</option>
             <option value="other">Other</option>
           </select>
         </div>
@@ -156,6 +158,8 @@ export function CodeInputPanel({
           code={code}
           onChange={onCodeChange}
           language={language}
+          detectedLanguage={detectedLanguage}
+          filename={filename}
           mode={mode}
           theme={theme}
           disabled={isRunning}
