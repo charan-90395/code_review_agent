@@ -506,9 +506,15 @@ function App() {
                   state={reviewState}
                   code={code}
                   filename={filename}
+                  isReadOnly={Boolean(savedViewInfo)}
                   highlightedRange={highlightedRange}
                   selectedFindingId={selectedFindingId}
                   onJumpToLines={handleJumpToLines}
+                  onReplaceEditorCode={(nextCode) => {
+                    setCode(nextCode)
+                    setHighlightedRange(null)
+                    setSelectedFindingId(null)
+                  }}
                 />
               </div>
             )}

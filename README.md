@@ -160,6 +160,24 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\codereview\scripts\check.
 
 Finished reviews (including degraded runs) are automatically saved to a local SQLite database (`REVIEW_DB_PATH`, defaulting to `backend/data/reviews.db`). Use the **History** button in the header to browse, filter, reopen (read-only), or compare two reviews. Enabling **Don't store my code** in the History drawer strips source code and `fixed_code` patches from saved records; API keys are never stored.
 
+### Patch Export & Safe Fixes
+
+In the **Findings** tab, **Download patch** exports a unified `.patch` file for findings with `fixed_code`. **Apply all safe fixes** opens an in-page preview panel (with applied/conflicting/skipped counts, a before/after diff, and an AI-fix warning) without modifying the editor until you click **Replace editor content** and confirm.
+
+### Parallel Specialists (`SPECIALIST_CONCURRENCY`)
+
+Set `SPECIALIST_CONCURRENCY` (1–4, default `2`) and `SPECIALIST_STAGGER_SECONDS` (default `0.5`) in `backend/.env`. Setting `SPECIALIST_CONCURRENCY=1` runs specialists sequentially. Higher concurrency can trigger free-tier Gemini `429`/`503` rate limits; a shared semaphore and shared backoff coordinate workers.
+
+### CLI Usage (`python -m codereview`)
+
+Run from `backend/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m codereview review ..\backend\samples\buggy_app.py --format sarif --fail-on high
+```
+
+Options: `--format json|md|sarif`, `--language` (default `auto`), `--mode code|diff`, `--output <file>`, `--fail-on critical|high|medium|low|none`, `--no-history`. Exit codes: `0` (ok), `1` (findings at or above `--fail-on`), `2` (usage/IO/config error). Progress and warnings go to `stderr`; the report goes to `stdout` or `--output`.
+
 See [docs/API.md](docs/API.md) for payload schemas and `MOCK_FAIL_AGENTS` details.
 
 ---
@@ -188,7 +206,7 @@ Each SSE frame is sent as `event: <type>` and `data: <json>`, with `: ping` hear
 
 - **Free-tier quota & HTTP 503s**: Free-tier Gemini keys have tight rate limits and occasional `503 UNAVAILABLE` spikes; retries/backoff and `ReviewGuard` (1 concurrent review + 3s cooldown) mitigate this, and incomplete runs are flagged `degraded: true`.
 - **Multi-language static analysis**: `ruff` and `bandit` run on Python inputs, `eslint` (with `eslint-plugin-security` and `@typescript-eslint`) runs on JavaScript/TypeScript inputs when installed in `backend/tools/eslint`, and `semgrep` is optionally available behind `SEMGREP_ENABLED=true`. Missing analyzers degrade gracefully with a warning event.
-- **Sequential specialist execution**: Specialists run sequentially in one review thread to respect free-tier rate limits and keep the stream deterministic, rather than in parallel.
+- **Parallel specialist execution**: Specialists run in a bounded thread pool (`SPECIALIST_CONCURRENCY`, default `2`, range `1–4`) with stagger (`SPECIALIST_STAGGER_SECONDS`, default `0.5`) and shared 429/503 backoff; set `SPECIALIST_CONCURRENCY=1` for strict sequential execution.
 - **Planner reason targets**: Real LLM planners occasionally emit numeric chunk targets (such as `"0"`) in `reasons`; the UI filters plan reasons strictly to `bug`, `security`, `performance`, and `style`.
 
 ---

@@ -15,5 +15,6 @@ This document outlines the build plan for the Code Review Agent prototype.
 11. **SQLite review history, comparison, and privacy controls** — Persist finished reviews in SQLite (`REVIEW_DB_PATH`), add history/settings endpoints, accessible History drawer, read-only replay, two-review comparison, and code-stripping privacy mode.
 12. **Multi-language static analyzers & language detection** — Add automatic language detection, pluggable `Analyzer` registry, isolated ESLint (JS/TS + security), optional Semgrep, generalized JS/TS chunking & metrics, and JS/TS samples.
 13. **Accuracy evaluation suite** — Labeled Python/JS dataset, prompt-injection test set, `evals/run_eval.py`, and committed mock baseline.
-14. **Multi-language static analyzers (planned)** — Add ESLint/Semgrep alongside Ruff and Bandit.
-15. **Configurable parallel specialists (planned)** — Support parallel specialist execution for higher-tier API quotas.
+14a. **Patch export, parallel specialists, CLI & SARIF** — Add unified `.patch` export & safe-fix preview, bounded parallel specialists with atomic budget/backoff, `reports.py` (Markdown + SARIF 2.1.0), and `python -m codereview` CLI.
+14b. **GitHub / GitLab PR integration (planned)** — Fetch PR diffs directly and post inline review comments.
+15. **Multi-language static analyzers & UI export polish (planned)** — Reuse `reports.py` for UI SARIF/Markdown export and extend static analyzers.

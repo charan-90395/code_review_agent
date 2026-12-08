@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { applyFixes, buildCombinedPatch, planFixes } from '../lib/applyFixes'
 import { buildMarkdownReport } from '../lib/exportReport'
 import { groupFindings, sortFindings } from '../lib/findingsOrganizer'
 import { buildFixDiff } from '../lib/fixDiff'
@@ -260,9 +261,11 @@ export function FindingsTab({
   state,
   code = '',
   filename = 'snippet.py',
+  isReadOnly = false,
   highlightedRange,
   selectedFindingId,
   onJumpToLines,
+  onReplaceEditorCode,
 }) {
   const [selectedSeverities, setSelectedSeverities] = useState([])
   const [selectedCategories, setSelectedCategories] = useState([])
@@ -270,6 +273,9 @@ export function FindingsTab({
   const [groupBy, setGroupBy] = useState('none')
   const [sortBy, setSortBy] = useState('severity')
   const [copiedMarkdown, setCopiedMarkdown] = useState(false)
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [confirmReplace, setConfirmReplace] = useState(false)
+  const [copiedFixedFile, setCopiedFixedFile] = useState(false)
 
   const result = state.result
   const showingUnverified = !result && state.liveFindings.length > 0
@@ -279,6 +285,17 @@ export function FindingsTab({
   )
 
   const riskSummary = useMemo(() => computeRiskScore(findings), [findings])
+  const fixPlan = useMemo(() => planFixes(code, findings), [code, findings])
+  const fixedFileText = useMemo(
+    () => applyFixes(code, fixPlan.applicable),
+    [code, fixPlan.applicable],
+  )
+  const combinedPatch = useMemo(
+    () => buildCombinedPatch(code, findings, filename),
+    [code, findings, filename],
+  )
+  const canApplyFixes =
+    fixPlan.applicable.length > 0 && !(isReadOnly && !code)
 
   const filteredFindings = useMemo(() => {
     const query = searchText.trim().toLowerCase()
@@ -410,6 +427,51 @@ export function FindingsTab({
     URL.revokeObjectURL(url)
   }
 
+  function handleDownloadPatch() {
+    if (!combinedPatch) {
+      return
+    }
+    try {
+      const blob = new Blob([combinedPatch], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = `${(filename || 'review').replace(/[^\w.-]+/g, '_')}.patch`
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    } catch {
+      // Download may be unavailable in restricted contexts
+    }
+  }
+
+  async function handleCopyFixedFile() {
+    try {
+      await navigator.clipboard.writeText(fixedFileText)
+      setCopiedFixedFile(true)
+      setTimeout(() => setCopiedFixedFile(false), 1800)
+    } catch {
+      // Clipboard may be unavailable
+    }
+  }
+
+  function handleDownloadFixedFile() {
+    try {
+      const blob = new Blob([fixedFileText], { type: 'text/plain;charset=utf-8' })
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = filename || 'fixed_snippet.py'
+      document.body.appendChild(link)
+      link.click()
+      document.body.removeChild(link)
+      URL.revokeObjectURL(url)
+    } catch {
+      // Download may be unavailable
+    }
+  }
+
   return (
     <div className="findings-container">
       <div className="export-toolbar" aria-label="Export findings">
@@ -429,7 +491,107 @@ export function FindingsTab({
         >
           Download JSON
         </button>
+        <button
+          type="button"
+          className="btn-secondary btn-compact"
+          disabled={!combinedPatch || (isReadOnly && !code)}
+          onClick={handleDownloadPatch}
+        >
+          Download patch
+        </button>
+        <button
+          type="button"
+          className="btn-secondary btn-compact"
+          disabled={!canApplyFixes}
+          onClick={() => {
+            setPreviewOpen((prev) => !prev)
+            setConfirmReplace(false)
+          }}
+        >
+          Apply all safe fixes
+        </button>
       </div>
+
+      {previewOpen && (
+        <section
+          className="fix-preview-panel"
+          role="region"
+          aria-label="Safe fixes preview"
+        >
+          <div className="fix-preview-header">
+            <strong>Safe fixes preview</strong>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={() => {
+                setPreviewOpen(false)
+                setConfirmReplace(false)
+              }}
+            >
+              Close preview
+            </button>
+          </div>
+          <p className="fix-preview-counts">
+            Applied: <strong>{fixPlan.applicable.length}</strong> · Conflicting:{' '}
+            <strong>{fixPlan.conflicts.length}</strong> · Skipped:{' '}
+            <strong>{fixPlan.skipped.length}</strong>
+          </p>
+          <div className="banner banner-warning fix-preview-warning" role="alert">
+            Fixes are suggested by an AI and unverified, review before use
+          </div>
+          <pre className="fix-code-pre fix-diff-pre">
+            <code>{combinedPatch || fixedFileText}</code>
+          </pre>
+          <div className="fix-preview-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={handleCopyFixedFile}
+            >
+              {copiedFixedFile ? 'Copied fixed file' : 'Copy fixed file'}
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={handleDownloadFixedFile}
+            >
+              Download fixed file
+            </button>
+            {!isReadOnly && onReplaceEditorCode && (
+              confirmReplace ? (
+                <div className="fix-confirm-row">
+                  <button
+                    type="button"
+                    className="btn-danger btn-compact"
+                    onClick={() => {
+                      onReplaceEditorCode(fixedFileText)
+                      setConfirmReplace(false)
+                      setPreviewOpen(false)
+                    }}
+                  >
+                    Confirm replace
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-compact"
+                    onClick={() => setConfirmReplace(false)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-primary btn-compact"
+                  onClick={() => setConfirmReplace(true)}
+                >
+                  Replace editor content
+                </button>
+              )
+            )}
+          </div>
+        </section>
+      )}
 
       {result?.degraded && (
         <div className="banner banner-degraded" role="alert">

@@ -1,4 +1,6 @@
 import ast
+from concurrent.futures import Future, ThreadPoolExecutor
+import queue
 import re
 import threading
 import time
@@ -125,6 +127,7 @@ def run_review(
         review_timeout_seconds=cfg.review_timeout_seconds,
         llm_max_retries=cfg.llm_max_retries,
         llm_retry_base_seconds=cfg.llm_retry_base_seconds,
+        max_concurrent_llm_calls=cfg.specialist_concurrency,
         cancel_event=cancel_event,
         live_event_sink=live_event_sink,
     )
@@ -302,9 +305,9 @@ def run_review(
     if state.is_cancelled():
         return
     plan: ReviewPlan
-    if state.budget_exhausted() or state.review_timed_out():
+    if not state.try_reserve_llm_call():
         reason = "Budget or timeout reached before planning; running fallback specialists."
-        state.warnings.append(reason)
+        state.add_warning(reason)
         state.mark_agent_failed("planner")
         yield make_event("warning", "planner", reason)
         plan = _fallback_plan(chunks, reason)
@@ -317,8 +320,6 @@ def run_review(
             chunks=chunks,
             static_findings=[f.model_dump() for f in static_findings],
         )
-        state.llm_calls_used += 1
-        state.llm_attempts += 1
         buffered_warnings: list[AgentEvent] = []
         try:
             plan = state.call_llm_json(
@@ -331,7 +332,7 @@ def run_review(
             )
             for w_evt in buffered_warnings:
                 yield w_evt
-            state.llm_successes += 1
+            state.record_llm_success()
             if not plan.specialists:
                 raise ValueError("Planner returned an empty specialist list.")
         except LLMCancelledError:
@@ -378,38 +379,96 @@ def run_review(
         },
     )
 
-    # Stage d) Specialists
+    # Stage d) Specialists (sequential when concurrency == 1, bounded pool otherwise)
     llm_findings: list[Finding] = []
-    for idx, category in enumerate(selected_specialists):
-        if state.is_cancelled():
-            return
-        if state.budget_exhausted():
-            warn_msg = (
-                f"LLM call budget ({state.max_llm_calls}) reached; stopping specialist execution early."
-            )
-            state.warnings.append(warn_msg)
-            for skipped_cat in selected_specialists[idx:]:
-                state.mark_agent_failed(skipped_cat)
-            yield make_event("warning", "orchestrator", warn_msg)
-            break
-        if state.review_timed_out():
-            warn_msg = f"Total review timeout ({state.review_timeout_seconds}s) reached; moving to verification."
-            state.warnings.append(warn_msg)
-            for skipped_cat in selected_specialists[idx:]:
-                state.mark_agent_failed(skipped_cat)
-            yield make_event("warning", "orchestrator", warn_msg)
-            break
+    if cfg.specialist_concurrency <= 1 or len(selected_specialists) <= 1:
+        for idx, category in enumerate(selected_specialists):
+            if state.is_cancelled():
+                return
+            if state.budget_exhausted():
+                warn_msg = (
+                    f"LLM call budget ({state.max_llm_calls}) reached; stopping specialist execution early."
+                )
+                state.add_warning(warn_msg)
+                for skipped_cat in selected_specialists[idx:]:
+                    state.mark_agent_failed(skipped_cat)
+                yield make_event("warning", "orchestrator", warn_msg)
+                break
+            if state.review_timed_out():
+                warn_msg = f"Total review timeout ({state.review_timeout_seconds}s) reached; moving to verification."
+                state.add_warning(warn_msg)
+                for skipped_cat in selected_specialists[idx:]:
+                    state.mark_agent_failed(skipped_cat)
+                yield make_event("warning", "orchestrator", warn_msg)
+                break
 
-        yield from run_specialist(
-            category=category,
-            filename=target_filename,
-            language=target_language,
-            chunks=selected_chunks,
-            static_findings=static_findings,
-            llm_client=client,
-            state=state,
-            collected_findings=llm_findings,
-        )
+            yield from run_specialist(
+                category=category,
+                filename=target_filename,
+                language=target_language,
+                chunks=selected_chunks,
+                static_findings=static_findings,
+                llm_client=client,
+                state=state,
+                collected_findings=llm_findings,
+            )
+    else:
+        event_queue: queue.Queue[AgentEvent] = queue.Queue()
+        findings_lock = threading.Lock()
+        stagger = max(0.0, float(cfg.specialist_stagger_seconds))
+
+        def _specialist_worker(worker_idx: int, category: Category) -> None:
+            if worker_idx > 0 and stagger > 0:
+                delay = worker_idx * stagger
+                if state.cancel_event is not None:
+                    if state.cancel_event.wait(timeout=delay):
+                        return
+                else:
+                    time.sleep(delay)
+            if state.is_cancelled() or state.review_timed_out():
+                return
+
+            local_findings: list[Finding] = []
+            try:
+                for evt in run_specialist(
+                    category=category,
+                    filename=target_filename,
+                    language=target_language,
+                    chunks=selected_chunks,
+                    static_findings=static_findings,
+                    llm_client=client,
+                    state=state,
+                    collected_findings=local_findings,
+                ):
+                    event_queue.put(evt)
+                    if state.is_cancelled():
+                        break
+            except Exception as exc:
+                state.mark_agent_failed(category)
+                warn_msg = f"{category}_specialist crashed ({exc}); continuing."
+                state.add_warning(warn_msg)
+                event_queue.put(make_event("warning", f"{category}_specialist", warn_msg))
+            finally:
+                if local_findings:
+                    with findings_lock:
+                        llm_findings.extend(local_findings)
+
+        max_workers = min(cfg.specialist_concurrency, len(selected_specialists))
+        with ThreadPoolExecutor(max_workers=max_workers) as executor:
+            futures: list[Future[None]] = [
+                executor.submit(_specialist_worker, idx, cat)
+                for idx, cat in enumerate(selected_specialists)
+            ]
+            while any(not fut.done() for fut in futures):
+                if state.is_cancelled():
+                    return
+                try:
+                    evt = event_queue.get(timeout=0.05)
+                    yield evt
+                except queue.Empty:
+                    continue
+            while not event_queue.empty():
+                yield event_queue.get_nowait()
 
     llm_unavailable = state.llm_attempts > 0 and state.llm_successes == 0
     if llm_unavailable:

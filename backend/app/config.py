@@ -32,6 +32,8 @@ class Settings(BaseModel):
     agent_timeout_seconds: int = Field(default=30, ge=5, le=180)
     review_timeout_seconds: int = Field(default=120, ge=10, le=600)
     review_cooldown_seconds: float = Field(default=3.0, ge=0.0, le=60.0)
+    specialist_concurrency: int = Field(default=2, ge=1, le=4)
+    specialist_stagger_seconds: float = Field(default=0.5, ge=0.0, le=10.0)
 
     # Dev-only mock failure simulation (comma-separated agent names, honored only in mock mode)
     mock_fail_agents: list[str] = Field(default_factory=list)
@@ -106,6 +108,8 @@ def load_settings() -> Settings:
         agent_timeout_seconds=int(os.getenv("AGENT_TIMEOUT_SECONDS", "30")),
         review_timeout_seconds=int(os.getenv("REVIEW_TIMEOUT_SECONDS", "120")),
         review_cooldown_seconds=float(os.getenv("REVIEW_COOLDOWN_SECONDS", "3")),
+        specialist_concurrency=int(os.getenv("SPECIALIST_CONCURRENCY", "2")),
+        specialist_stagger_seconds=float(os.getenv("SPECIALIST_STAGGER_SECONDS", "0.5")),
         mock_fail_agents=os.getenv("MOCK_FAIL_AGENTS", ""),
         review_db_path=os.getenv("REVIEW_DB_PATH", ""),
         semgrep_enabled=os.getenv("SEMGREP_ENABLED", "false").strip().lower()

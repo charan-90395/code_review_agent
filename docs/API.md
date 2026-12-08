@@ -24,6 +24,11 @@ This reference documents the endpoints and JSON payloads consumed by the React f
 - When `store_code` is `true` (default), finished reviews store `code`, `result`, and `trace` in SQLite (`REVIEW_DB_PATH`, default `backend/data/reviews.db`).
 - When `store_code` is `false`, `code` is stored as `NULL`, `stored_code` is `false`, and `fixed_code` is stripped from all stored findings and trace events. API keys and request headers are never stored.
 
+## Parallelism & CLI Reporting
+
+- `SPECIALIST_CONCURRENCY` (`1–4`, default `2`) and `SPECIALIST_STAGGER_SECONDS` (default `0.5`) control bounded specialist execution; `SPECIALIST_CONCURRENCY=1` preserves sequential event order.
+- `backend/app/reports.py` provides `to_markdown(result, filename)` and `to_sarif(result, filename)` (SARIF 2.1.0), used by `python -m codereview review`.
+
 ## SSE Stream (`POST /review/stream`)
 
 Each message uses:
