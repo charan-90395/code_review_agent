@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useMemo } from 'react'
+import { CodeEditor } from './CodeEditor'
 import './CodeInputPanel.css'
-
-const LINE_HEIGHT_PX = 21
 
 export function CodeInputPanel({
   code,
@@ -20,6 +19,9 @@ export function CodeInputPanel({
   samplesError,
   sampleContentLoading,
   highlightedRange,
+  findings,
+  theme,
+  onSelectFinding,
   isRunning,
   cooldownSeconds,
   runError,
@@ -29,15 +31,6 @@ export function CodeInputPanel({
   onStopClick,
   onRetryClick,
 }) {
-  const textareaRef = useRef(null)
-  const gutterRef = useRef(null)
-  const highlightLayerRef = useRef(null)
-
-  const lines = useMemo(() => {
-    const split = code ? code.split('\n') : ['']
-    return split.length > 0 ? split : ['']
-  }, [code])
-
   const charCount = code.length
   const isEmpty = !code.trim()
   const isOverLimit = charCount > maxCodeChars
@@ -48,38 +41,11 @@ export function CodeInputPanel({
     [samples, selectedSampleId],
   )
 
-  useEffect(() => {
-    if (!highlightedRange || !textareaRef.current) {
-      return
-    }
-    const targetLine = Math.max(1, highlightedRange.start || 1)
-    const nextScrollTop = Math.max(0, (targetLine - 3) * LINE_HEIGHT_PX)
-    textareaRef.current.scrollTop = nextScrollTop
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = nextScrollTop
-    }
-    if (highlightLayerRef.current) {
-      highlightLayerRef.current.scrollTop = nextScrollTop
-    }
-  }, [highlightedRange])
-
-  function handleEditorScroll(event) {
-    const top = event.target.scrollTop
-    if (gutterRef.current) {
-      gutterRef.current.scrollTop = top
-    }
-    if (highlightLayerRef.current) {
-      highlightLayerRef.current.scrollTop = top
-    }
-  }
-
-  function isLineHighlighted(lineNum) {
-    if (!highlightedRange || !highlightedRange.start) {
-      return false
-    }
-    const end = highlightedRange.end || highlightedRange.start
-    return lineNum >= highlightedRange.start && lineNum <= end
-  }
+  const editorLabel = mode === 'diff' ? 'Unified diff' : 'Source code'
+  const editorPlaceholder =
+    mode === 'diff'
+      ? 'Paste a unified git diff here or choose a sample above...'
+      : 'Paste code here or choose a demo sample above...'
 
   return (
     <section className="panel input-panel" aria-label="Code input">
@@ -175,8 +141,8 @@ export function CodeInputPanel({
 
       <div className="editor-section">
         <div className="editor-top-bar">
-          <label className="field-label" htmlFor="code-editor">
-            {mode === 'diff' ? 'Unified diff' : 'Source code'}
+          <label id="code-editor-label" className="field-label">
+            {editorLabel}
           </label>
           <span
             className={`char-counter ${isOverLimit ? 'char-counter-over' : ''}`}
@@ -186,56 +152,19 @@ export function CodeInputPanel({
           </span>
         </div>
 
-        <div className="editor-frame">
-          <div ref={gutterRef} className="editor-gutter" aria-hidden="true">
-            {lines.map((_, idx) => {
-              const lineNum = idx + 1
-              const active = isLineHighlighted(lineNum)
-              return (
-                <div
-                  key={lineNum}
-                  className={`gutter-line ${active ? 'gutter-line-active' : ''}`}
-                >
-                  {lineNum}
-                </div>
-              )
-            })}
-          </div>
-
-          <div className="editor-body">
-            <div
-              ref={highlightLayerRef}
-              className="editor-highlight-layer"
-              aria-hidden="true"
-            >
-              {lines.map((_, idx) => {
-                const lineNum = idx + 1
-                const active = isLineHighlighted(lineNum)
-                return (
-                  <div
-                    key={lineNum}
-                    className={`highlight-line ${active ? 'highlight-line-active' : ''}`}
-                  />
-                )
-              })}
-            </div>
-            <textarea
-              ref={textareaRef}
-              id="code-editor"
-              className="code-textarea"
-              value={code}
-              disabled={isRunning}
-              onChange={(e) => onCodeChange(e.target.value)}
-              onScroll={handleEditorScroll}
-              spellCheck={false}
-              placeholder={
-                mode === 'diff'
-                  ? 'Paste a unified git diff here or choose a sample above...'
-                  : 'Paste code here or choose a demo sample above...'
-              }
-            />
-          </div>
-        </div>
+        <CodeEditor
+          code={code}
+          onChange={onCodeChange}
+          language={language}
+          mode={mode}
+          theme={theme}
+          disabled={isRunning}
+          placeholder={editorPlaceholder}
+          ariaLabel={editorLabel}
+          findings={findings}
+          highlightedRange={highlightedRange}
+          onSelectFinding={onSelectFinding}
+        />
 
         {isEmpty && (
           <p className="field-hint">

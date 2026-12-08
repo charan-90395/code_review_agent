@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import './App.css'
 import { AgentTraceTab } from './components/AgentTraceTab'
 import { CodeInputPanel } from './components/CodeInputPanel'
@@ -7,6 +7,11 @@ import { Header } from './components/Header'
 import { HowItWorks } from './components/HowItWorks'
 import { AVAILABLE_FIXTURES } from './fixtures'
 import { useBackendStatus } from './hooks/useBackendStatus'
+import {
+  MAX_SPLIT_PERCENT,
+  MIN_SPLIT_PERCENT,
+  useLayoutPreferences,
+} from './hooks/useLayoutPreferences'
 import { useLiveReview } from './hooks/useLiveReview'
 import { useReplay } from './hooks/useReplay'
 import { useSamples } from './hooks/useSamples'
@@ -18,6 +23,14 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
 function App() {
   const { theme, toggleTheme } = useTheme()
   const [helpOpen, setHelpOpen] = useState(false)
+  const {
+    splitPercent,
+    traceCollapsed,
+    setSplitPercent,
+    toggleTraceCollapsed,
+  } = useLayoutPreferences()
+
+  const workspaceRef = useRef(null)
 
   const { backendStatus, llmMode, modelName, maxCodeChars } =
     useBackendStatus(API_BASE_URL)
@@ -53,12 +66,14 @@ function App() {
   const [language, setLanguage] = useState('python')
   const [mode, setMode] = useState('code')
   const [highlightedRange, setHighlightedRange] = useState(null)
+  const [selectedFindingId, setSelectedFindingId] = useState(null)
   const [activeTab, setActiveTab] = useState('trace')
 
   const isRunning = reviewState.status === 'running'
 
   const handleBeforeReplayStart = useCallback(() => {
     setHighlightedRange(null)
+    setSelectedFindingId(null)
     setActiveTab('trace')
     beginActivityTracking()
   }, [beginActivityTracking])
@@ -79,6 +94,7 @@ function App() {
 
   async function handleSelectSample(sampleId) {
     setHighlightedRange(null)
+    setSelectedFindingId(null)
     clearRunError()
     const detail = await selectSample(sampleId)
     if (detail) {
@@ -100,6 +116,7 @@ function App() {
     setLanguage('python')
     setMode('code')
     setHighlightedRange(null)
+    setSelectedFindingId(null)
     resetReview()
   }
 
@@ -109,6 +126,7 @@ function App() {
     }
     stopReplay()
     setHighlightedRange(null)
+    setSelectedFindingId(null)
     setActiveTab('trace')
     startLiveReview({ code, filename, language, mode })
   }
@@ -123,8 +141,63 @@ function App() {
     })
   }
 
-  const findingsCount =
-    reviewState.result?.findings?.length ?? reviewState.liveFindings.length
+  function handleSelectFindingFromEditor(finding) {
+    if (!finding) {
+      return
+    }
+    setSelectedFindingId(finding.id || null)
+    if (finding.line_start) {
+      setHighlightedRange({
+        start: finding.line_start,
+        end: finding.line_end || finding.line_start,
+      })
+    }
+    setActiveTab('findings')
+  }
+
+  function handleResizerPointerDown(event) {
+    if (!workspaceRef.current) {
+      return
+    }
+    event.preventDefault()
+    const rect = workspaceRef.current.getBoundingClientRect()
+    if (!rect.width) {
+      return
+    }
+
+    function onMove(moveEvent) {
+      const pct = ((moveEvent.clientX - rect.left) / rect.width) * 100
+      setSplitPercent(pct)
+    }
+
+    function onUp() {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
+
+  function handleResizerKeyDown(event) {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault()
+      setSplitPercent((prev) => prev - 2)
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault()
+      setSplitPercent((prev) => prev + 2)
+    } else if (event.key === 'Home') {
+      event.preventDefault()
+      setSplitPercent(MIN_SPLIT_PERCENT)
+    } else if (event.key === 'End') {
+      event.preventDefault()
+      setSplitPercent(MAX_SPLIT_PERCENT)
+    }
+  }
+
+  const activeFindings =
+    reviewState.result?.findings || reviewState.liveFindings || []
+  const findingsCount = activeFindings.length
   const totalDurationMs = reviewState.result?.duration_ms ?? elapsedMs
 
   return (
@@ -144,12 +217,17 @@ function App() {
         onToggle={() => setHelpOpen((prev) => !prev)}
       />
 
-      <main className="workspace-grid">
+      <main
+        ref={workspaceRef}
+        className="workspace-grid"
+        style={{ '--split-left': `${splitPercent}%` }}
+      >
         <CodeInputPanel
           code={code}
           onCodeChange={(next) => {
             setCode(next)
             setHighlightedRange(null)
+            setSelectedFindingId(null)
             clearRunError()
           }}
           filename={filename}
@@ -166,6 +244,9 @@ function App() {
           samplesError={samplesError}
           sampleContentLoading={sampleContentLoading}
           highlightedRange={highlightedRange}
+          findings={activeFindings}
+          theme={theme}
+          onSelectFinding={handleSelectFindingFromEditor}
           isRunning={isRunning}
           cooldownSeconds={cooldownSeconds}
           runError={runError}
@@ -174,6 +255,19 @@ function App() {
           onRunReviewClick={handleRunReview}
           onStopClick={stopLiveReview}
           onRetryClick={handleRunReview}
+        />
+
+        <div
+          className="split-resizer"
+          role="separator"
+          aria-label="Resize input and results panels"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_SPLIT_PERCENT}
+          aria-valuemax={MAX_SPLIT_PERCENT}
+          aria-valuenow={splitPercent}
+          tabIndex={0}
+          onPointerDown={handleResizerPointerDown}
+          onKeyDown={handleResizerKeyDown}
         />
 
         <section className="panel results-panel" aria-label="Review results">
@@ -209,41 +303,54 @@ function App() {
               </button>
             </div>
 
-            {AVAILABLE_FIXTURES.length > 0 && (
-              <div className="demo-controls">
-                <select
-                  className="select-input demo-select"
-                  aria-label="Demo fixture"
-                  value={selectedFixtureId}
-                  disabled={isRunning}
-                  onChange={(e) => setSelectedFixtureId(e.target.value)}
-                >
-                  {AVAILABLE_FIXTURES.map((fixture) => (
-                    <option key={fixture.id} value={fixture.id}>
-                      {fixture.label}
-                    </option>
-                  ))}
-                </select>
-                <select
-                  className="select-input speed-select"
-                  aria-label="Replay speed"
-                  value={replaySpeed}
-                  disabled={isRunning}
-                  onChange={(e) => setReplaySpeed(Number(e.target.value))}
-                >
-                  <option value={1}>1x</option>
-                  <option value={2}>2x</option>
-                </select>
+            <div className="results-toolbar-right">
+              {activeTab === 'trace' && (
                 <button
                   type="button"
                   className="btn-secondary btn-compact"
-                  disabled={isRunning}
-                  onClick={startReplay}
+                  aria-expanded={!traceCollapsed}
+                  onClick={toggleTraceCollapsed}
                 >
-                  Load demo result
+                  {traceCollapsed ? 'Show trace' : 'Hide trace'}
                 </button>
-              </div>
-            )}
+              )}
+
+              {AVAILABLE_FIXTURES.length > 0 && (
+                <div className="demo-controls">
+                  <select
+                    className="select-input demo-select"
+                    aria-label="Demo fixture"
+                    value={selectedFixtureId}
+                    disabled={isRunning}
+                    onChange={(e) => setSelectedFixtureId(e.target.value)}
+                  >
+                    {AVAILABLE_FIXTURES.map((fixture) => (
+                      <option key={fixture.id} value={fixture.id}>
+                        {fixture.label}
+                      </option>
+                    ))}
+                  </select>
+                  <select
+                    className="select-input speed-select"
+                    aria-label="Replay speed"
+                    value={replaySpeed}
+                    disabled={isRunning}
+                    onChange={(e) => setReplaySpeed(Number(e.target.value))}
+                  >
+                    <option value={1}>1x</option>
+                    <option value={2}>2x</option>
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-compact"
+                    disabled={isRunning}
+                    onClick={startReplay}
+                  >
+                    Load demo result
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
 
           {reviewState.status !== 'idle' && reviewState.sourceLabel && (
@@ -278,14 +385,24 @@ function App() {
                 role="tabpanel"
                 aria-labelledby="tab-trace"
               >
-                <AgentTraceTab
-                  key={runSeq}
-                  state={reviewState}
-                  idleSeconds={idleSeconds}
-                  canRetry={canRetry}
-                  onStopClick={stopLiveReview}
-                  onRetryClick={handleRunReview}
-                />
+                {traceCollapsed ? (
+                  <div className="empty-state">
+                    <p className="empty-title">Agent trace collapsed</p>
+                    <p className="empty-subtitle">
+                      Click <strong>Show trace</strong> above to view the live
+                      agent timeline.
+                    </p>
+                  </div>
+                ) : (
+                  <AgentTraceTab
+                    key={runSeq}
+                    state={reviewState}
+                    idleSeconds={idleSeconds}
+                    canRetry={canRetry}
+                    onStopClick={stopLiveReview}
+                    onRetryClick={handleRunReview}
+                  />
+                )}
               </div>
             ) : (
               <div
@@ -295,8 +412,10 @@ function App() {
               >
                 <FindingsTab
                   state={reviewState}
+                  code={code}
                   filename={filename}
                   highlightedRange={highlightedRange}
+                  selectedFindingId={selectedFindingId}
                   onJumpToLines={handleJumpToLines}
                 />
               </div>

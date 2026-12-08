@@ -58,14 +58,21 @@ export function HowItWorks({ open: controlledOpen, onToggle }) {
       </div>
 
       {open && (
-        <ol className="pipeline-steps-grid">
-          {PIPELINE_STEPS.map((step) => (
-            <li key={step.name} className="pipeline-step-card">
-              <div className="pipeline-step-name">{step.name}</div>
-              <div className="pipeline-step-detail">{step.detail}</div>
-            </li>
-          ))}
-        </ol>
+        <>
+          <ol className="pipeline-steps-grid">
+            {PIPELINE_STEPS.map((step) => (
+              <li key={step.name} className="pipeline-step-card">
+                <div className="pipeline-step-name">{step.name}</div>
+                <div className="pipeline-step-detail">{step.detail}</div>
+              </li>
+            ))}
+          </ol>
+          <p className="how-risk-note">
+            <strong>Risk score (0–100):</strong> weighted sum of findings by
+            severity (critical 25, high 10, medium 4, low 1, info 0), capped at
+            100.
+          </p>
+        </>
       )}
     </section>
   )

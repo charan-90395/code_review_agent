@@ -8,21 +8,52 @@
   gap: var(--space-4);
 }
 
-/* Main two-column workspace */
+/* Main two-column workspace with resizable split */
 .workspace-grid {
   display: grid;
-  grid-template-columns: minmax(340px, 1fr) minmax(380px, 1.05fr);
-  gap: 1.15rem;
+  grid-template-columns: minmax(320px, var(--split-left, 48%)) 10px minmax(340px, 1fr);
+  gap: 0.4rem;
   align-items: start;
 }
 
-@media (max-width: 860px) {
+.split-resizer {
+  width: 10px;
+  min-height: 240px;
+  height: 100%;
+  cursor: col-resize;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  position: relative;
+}
+
+.split-resizer::after {
+  content: '';
+  width: 3px;
+  height: 44px;
+  border-radius: var(--radius-pill);
+  background: var(--border-default);
+  transition: background-color var(--transition-fast);
+}
+
+.split-resizer:hover::after,
+.split-resizer:focus-visible::after {
+  background: var(--brand-primary);
+}
+
+@media (max-width: 960px) {
   .app-shell {
     padding: var(--space-4);
   }
 
   .workspace-grid {
     grid-template-columns: 1fr;
+    gap: var(--space-4);
+  }
+
+  .split-resizer {
+    display: none;
   }
 }
 
@@ -419,6 +450,13 @@
 .tab-btn.active .tab-count {
   background: var(--brand-primary);
   color: var(--text-inverse);
+}
+
+.results-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 
 .demo-controls {

@@ -72,3 +72,9 @@
   color: var(--text-muted);
   line-height: 1.35;
 }
+
+.how-risk-note {
+  margin: 0.6rem 0 0.15rem;
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
