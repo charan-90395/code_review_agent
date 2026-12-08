@@ -8,7 +8,15 @@ export default defineConfig({
   plugins: [react()],
   server: {
     proxy: {
+      '/reviews': {
+        target: PROXY_TARGET,
+        changeOrigin: true,
+      },
       '/review': {
+        target: PROXY_TARGET,
+        changeOrigin: true,
+      },
+      '/settings': {
         target: PROXY_TARGET,
         changeOrigin: true,
       },

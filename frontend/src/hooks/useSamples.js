@@ -7,37 +7,44 @@ export function useSamples({ apiBaseUrl = '', backendStatus }) {
   const [selectedSampleId, setSelectedSampleId] = useState('')
   const [sampleContentLoading, setSampleContentLoading] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-
-    async function loadSamples() {
-      try {
-        const res = await fetch(`${apiBaseUrl}/samples`)
-        if (!cancelled) {
-          if (res.ok) {
-            const list = await res.json()
-            setSamples(Array.isArray(list) ? list : [])
-            setSamplesError(null)
-          } else {
-            setSamplesError('Could not load demo samples from the backend.')
-          }
-        }
-      } catch {
-        if (!cancelled) {
-          setSamplesError('Could not connect to backend to load samples.')
-        }
-      } finally {
-        if (!cancelled) {
-          setSamplesLoading(false)
-        }
+  const loadSamples = useCallback(async () => {
+    try {
+      const res = await fetch(`${apiBaseUrl}/samples`)
+      if (res.ok) {
+        const list = await res.json()
+        setSamples(Array.isArray(list) ? list : [])
+        setSamplesError(null)
+      } else {
+        setSamplesError('Could not load demo samples from the backend.')
       }
-    }
-
-    loadSamples()
-    return () => {
-      cancelled = true
+    } catch {
+      setSamplesError('Could not connect to backend to load samples.')
+    } finally {
+      setSamplesLoading(false)
     }
   }, [apiBaseUrl])
+
+  useEffect(() => {
+    let active = true
+
+    async function fetchOnMountOrReconnect() {
+      if (backendStatus === 'disconnected') {
+        return
+      }
+      if (!active) {
+        return
+      }
+      await loadSamples()
+    }
+
+    if (backendStatus === 'checking' || backendStatus === 'connected') {
+      void fetchOnMountOrReconnect()
+    }
+
+    return () => {
+      active = false
+    }
+  }, [backendStatus, loadSamples])
 
   const selectSample = useCallback(
     async (sampleId) => {

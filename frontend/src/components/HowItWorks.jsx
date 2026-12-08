@@ -72,6 +72,12 @@ export function HowItWorks({ open: controlledOpen, onToggle }) {
             severity (critical 25, high 10, medium 4, low 1, info 0), capped at
             100.
           </p>
+          <p className="how-risk-note">
+            <strong>Review comparison:</strong> matches findings one-to-one
+            across runs (ignoring unstable IDs) when category matches, title is
+            identical or shares &ge;60% words, and line ranges are within 3
+            lines.
+          </p>
         </>
       )}
     </section>

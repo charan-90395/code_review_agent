@@ -12,6 +12,17 @@ This reference documents the endpoints and JSON payloads consumed by the React f
 - `POST /review/stream` -> Server-Sent Events (`text/event-stream`)
 - `GET /samples` -> list of `{id, display_name, filename, language, mode, description}`
 - `GET /samples/{id}` -> sample metadata + `content`
+- `GET /reviews?limit=&offset=&q=&degraded=&language=&since=` -> paginated `ReviewListResponse` (`total`, `limit`, `offset`, `items` without `result_json`/`trace_json`)
+- `GET /reviews/{id}` -> full `ReviewDetailRecord` (`result`, `trace`, `code` if stored, `stored_code`)
+- `DELETE /reviews/{id}` -> `{deleted: 1}` (404 if unknown, 400 on invalid UUID)
+- `DELETE /reviews?confirm=true` -> `{deleted: N}` (400 if `confirm=true` is omitted)
+- `GET /settings/history` -> `{store_code: bool}`
+- `PUT /settings/history` -> `{store_code: bool}`
+
+## Review History Privacy
+
+- When `store_code` is `true` (default), finished reviews store `code`, `result`, and `trace` in SQLite (`REVIEW_DB_PATH`, default `backend/data/reviews.db`).
+- When `store_code` is `false`, `code` is stored as `NULL`, `stored_code` is `false`, and `fixed_code` is stripped from all stored findings and trace events. API keys and request headers are never stored.
 
 ## SSE Stream (`POST /review/stream`)
 

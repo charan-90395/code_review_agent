@@ -3,7 +3,7 @@ import { parseCooldownSeconds } from '../lib/reviewHelpers'
 import { initialReviewState, reviewReducer } from '../lib/reviewReducer'
 import { startReviewStream, StreamHttpError } from '../lib/reviewStream'
 
-export function useLiveReview(apiBaseUrl = '') {
+export function useLiveReview(apiBaseUrl = '', { onStreamSuccess } = {}) {
   const [reviewState, dispatch] = useReducer(reviewReducer, initialReviewState)
   const [runError, setRunError] = useState('')
   const [canRetry, setCanRetry] = useState(false)
@@ -114,6 +114,7 @@ export function useLiveReview(apiBaseUrl = '') {
         if (startedAtRef.current !== null) {
           setElapsedMs(Date.now() - startedAtRef.current)
         }
+        onStreamSuccess?.()
       } catch (err) {
         if (err?.name === 'AbortError' || controller.signal.aborted) {
           dispatch({ type: 'CANCEL_REVIEW' })
@@ -148,7 +149,7 @@ export function useLiveReview(apiBaseUrl = '') {
         }
       }
     },
-    [apiBaseUrl, beginActivityTracking, reviewState.status, touchActivity],
+    [apiBaseUrl, beginActivityTracking, onStreamSuccess, reviewState.status, touchActivity],
   )
 
   const stopLiveReview = useCallback(() => {

@@ -170,6 +170,16 @@
   background: var(--status-danger-solid);
 }
 
+.agent-status-skipped {
+  background: var(--status-neutral-bg);
+  color: var(--text-muted);
+  border: 1px dashed var(--border-default);
+}
+
+.agent-status-skipped .badge-dot {
+  background: var(--border-strong);
+}
+
 .agent-stats {
   display: flex;
   align-items: center;

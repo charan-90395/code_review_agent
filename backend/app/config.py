@@ -36,6 +36,9 @@ class Settings(BaseModel):
     # Dev-only mock failure simulation (comma-separated agent names, honored only in mock mode)
     mock_fail_agents: list[str] = Field(default_factory=list)
 
+    # SQLite review history database path (defaults to backend/data/reviews.db when empty)
+    review_db_path: str = ""
+
     @field_validator("llm_provider", mode="before")
     @classmethod
     def normalize_provider(cls, value: object) -> str:
@@ -101,6 +104,7 @@ def load_settings() -> Settings:
         review_timeout_seconds=int(os.getenv("REVIEW_TIMEOUT_SECONDS", "120")),
         review_cooldown_seconds=float(os.getenv("REVIEW_COOLDOWN_SECONDS", "3")),
         mock_fail_agents=os.getenv("MOCK_FAIL_AGENTS", ""),
+        review_db_path=os.getenv("REVIEW_DB_PATH", ""),
     )
 
 

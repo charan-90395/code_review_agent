@@ -22,6 +22,7 @@ const STATUS_DISPLAY = {
   running: { label: 'Running', className: 'agent-status-running' },
   done: { label: 'Done', className: 'agent-status-done' },
   failed: { label: 'Failed', className: 'agent-status-failed' },
+  skipped: { label: 'Skipped (not in plan)', className: 'agent-status-skipped' },
 }
 
 function formatDuration(ms) {

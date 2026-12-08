@@ -1,3 +1,5 @@
+import ast
+import re
 import threading
 import time
 from typing import Any, Callable, Iterator, Optional
@@ -46,6 +48,20 @@ def _emit_tool(
         duration_ms=duration_ms,
     )
     return call_evt, res_evt, result
+
+
+def _has_loop_construct(code: str, language: str) -> bool:
+    """Return True if code contains a for/while loop (AST for Python, regex fallback otherwise)."""
+    if (language or "").lower() == "python":
+        try:
+            tree = ast.parse(code)
+            return any(
+                isinstance(node, (ast.For, ast.AsyncFor, ast.While))
+                for node in ast.walk(tree)
+            )
+        except SyntaxError:
+            pass
+    return bool(re.search(r"\b(for|while)\b", code))
 
 
 def _fallback_plan(chunks: list[dict[str, Any]], reason: str) -> ReviewPlan:
@@ -283,6 +299,10 @@ def run_review(
     for cat in plan.specialists:
         if cat not in selected_specialists:
             selected_specialists.append(cat)
+    if "performance" not in selected_specialists and _has_loop_construct(
+        target_code, target_language
+    ):
+        selected_specialists.append("performance")
 
     yield make_event(
         "thinking",

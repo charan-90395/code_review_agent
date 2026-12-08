@@ -72,6 +72,8 @@ export function Header({
   onToggleTheme,
   helpOpen = false,
   onToggleHelp,
+  onOpenHistory,
+  historyButtonRef,
 }) {
   const backendBadge = {
     checking: { className: 'badge-neutral', label: 'Checking backend...' },
@@ -121,6 +123,16 @@ export function Header({
         </div>
 
         <div className="header-actions">
+          {onOpenHistory && (
+            <button
+              ref={historyButtonRef}
+              type="button"
+              className="btn-secondary btn-compact"
+              onClick={onOpenHistory}
+            >
+              History
+            </button>
+          )}
           {onToggleTheme && (
             <button
               type="button"

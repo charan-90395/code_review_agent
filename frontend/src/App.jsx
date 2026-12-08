@@ -4,6 +4,7 @@ import { AgentTraceTab } from './components/AgentTraceTab'
 import { CodeInputPanel } from './components/CodeInputPanel'
 import { FindingsTab } from './components/FindingsTab'
 import { Header } from './components/Header'
+import { HistoryDrawer } from './components/HistoryDrawer'
 import { HowItWorks } from './components/HowItWorks'
 import { AVAILABLE_FIXTURES } from './fixtures'
 import { useBackendStatus } from './hooks/useBackendStatus'
@@ -14,6 +15,7 @@ import {
 } from './hooks/useLayoutPreferences'
 import { useLiveReview } from './hooks/useLiveReview'
 import { useReplay } from './hooks/useReplay'
+import { useReviewHistory } from './hooks/useReviewHistory'
 import { useSamples } from './hooks/useSamples'
 import { useTheme } from './hooks/useTheme'
 import { formatElapsed } from './lib/reviewHelpers'
@@ -31,9 +33,32 @@ function App() {
   } = useLayoutPreferences()
 
   const workspaceRef = useRef(null)
+  const historyButtonRef = useRef(null)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [savedViewInfo, setSavedViewInfo] = useState(null)
 
-  const { backendStatus, llmMode, modelName, maxCodeChars } =
-    useBackendStatus(API_BASE_URL)
+  const {
+    items: historyItems,
+    total: historyTotal,
+    loading: historyLoading,
+    error: historyError,
+    storeCode,
+    settingsSaving,
+    fetchReviews,
+    fetchSettings,
+    updateStoreCode,
+    loadReviewDetail,
+    deleteReview,
+    deleteAllReviews,
+  } = useReviewHistory(API_BASE_URL)
+
+  const {
+    backendStatus,
+    llmMode,
+    modelName,
+    maxCodeChars,
+    refreshBackendStatus,
+  } = useBackendStatus(API_BASE_URL)
   const {
     samples,
     samplesLoading,
@@ -59,7 +84,7 @@ function App() {
     clearRunError,
     beginActivityTracking,
     touchActivity,
-  } = useLiveReview(API_BASE_URL)
+  } = useLiveReview(API_BASE_URL, { onStreamSuccess: refreshBackendStatus })
 
   const [code, setCode] = useState('')
   const [filename, setFilename] = useState('snippet.py')
@@ -125,10 +150,50 @@ function App() {
       return
     }
     stopReplay()
+    setSavedViewInfo(null)
     setHighlightedRange(null)
     setSelectedFindingId(null)
     setActiveTab('trace')
     startLiveReview({ code, filename, language, mode })
+  }
+
+  function handleOpenHistory() {
+    setHistoryOpen(true)
+    fetchReviews()
+    fetchSettings()
+  }
+
+  async function handleOpenSavedReview(reviewId) {
+    try {
+      const detail = await loadReviewDetail(reviewId)
+      stopReplay()
+      setHighlightedRange(null)
+      setSelectedFindingId(null)
+      setFilename(detail.filename || 'snippet.py')
+      setLanguage(detail.language || 'python')
+      setMode(detail.mode === 'diff' ? 'diff' : 'code')
+      setCode(detail.stored_code && detail.code ? detail.code : '')
+      setSavedViewInfo({
+        id: detail.id,
+        createdAt: detail.created_at,
+        storedCode: detail.stored_code,
+      })
+      dispatch({
+        type: 'LOAD_SAVED',
+        result: detail.result,
+        trace: detail.trace || [],
+        sourceLabel: 'Saved review',
+      })
+      setActiveTab('findings')
+      setHistoryOpen(false)
+    } catch {
+      // Error surfaced by drawer/loadReviewDetail
+    }
+  }
+
+  function handleExitSavedView() {
+    setSavedViewInfo(null)
+    resetReview()
   }
 
   function handleJumpToLines(lineStart, lineEnd) {
@@ -210,12 +275,38 @@ function App() {
         onToggleTheme={toggleTheme}
         helpOpen={helpOpen}
         onToggleHelp={() => setHelpOpen((prev) => !prev)}
+        onOpenHistory={handleOpenHistory}
+        historyButtonRef={historyButtonRef}
       />
 
       <HowItWorks
         open={helpOpen}
         onToggle={() => setHelpOpen((prev) => !prev)}
       />
+
+      {savedViewInfo && (
+        <div className="banner banner-neutral saved-view-banner" role="status">
+          <div>
+            <strong>
+              Viewing saved review from{' '}
+              {new Date(savedViewInfo.createdAt).toLocaleString()} (read-only)
+            </strong>
+            {!savedViewInfo.storedCode && (
+              <span className="saved-no-code-note">
+                {' '}
+                — Source code was not stored for this review (privacy mode).
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            className="btn-secondary btn-compact"
+            onClick={handleExitSavedView}
+          >
+            Back to live
+          </button>
+        </div>
+      )}
 
       <main
         ref={workspaceRef}
@@ -247,7 +338,7 @@ function App() {
           findings={activeFindings}
           theme={theme}
           onSelectFinding={handleSelectFindingFromEditor}
-          isRunning={isRunning}
+          isRunning={isRunning || Boolean(savedViewInfo)}
           cooldownSeconds={cooldownSeconds}
           runError={runError}
           canRetry={canRetry}
@@ -428,6 +519,25 @@ function App() {
         Safety: Submitted code is analyzed statically as untrusted data and is
         never executed.
       </footer>
+
+      <HistoryDrawer
+        isOpen={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        returnFocusRef={historyButtonRef}
+        items={historyItems}
+        total={historyTotal}
+        loading={historyLoading}
+        error={historyError}
+        storeCode={storeCode}
+        settingsSaving={settingsSaving}
+        onSearchChange={(filters) => fetchReviews({ ...filters, offset: 0 })}
+        onLoadMore={(filters) => fetchReviews({ ...filters, append: true })}
+        onOpenReview={handleOpenSavedReview}
+        onDeleteReview={deleteReview}
+        onDeleteAllReviews={deleteAllReviews}
+        onToggleStoreCode={updateStoreCode}
+        onLoadReviewDetail={loadReviewDetail}
+      />
     </div>
   )
 }

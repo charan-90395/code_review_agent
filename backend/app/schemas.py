@@ -114,3 +114,50 @@ class SampleDetail(SampleSummary):
     """Demo sample metadata together with its source content."""
 
     content: str
+
+
+class HistorySettings(BaseModel):
+    """User privacy preferences for persisted review history."""
+
+    store_code: bool = True
+
+
+class ReviewSummaryRecord(BaseModel):
+    """Lightweight review history entry returned by GET /reviews."""
+
+    id: str
+    created_at: str
+    filename: str
+    language: str
+    mode: str
+    code_hash: str
+    stored_code: bool
+    degraded: bool
+    duration_ms: int
+    model: str
+    provider: str
+    finding_count: int
+    counts_by_severity: dict[str, int] = Field(default_factory=dict)
+
+
+class ReviewListResponse(BaseModel):
+    """Paginated list of saved review summaries."""
+
+    total: int
+    limit: int
+    offset: int
+    items: list[ReviewSummaryRecord] = Field(default_factory=list)
+
+
+class ReviewDetailRecord(ReviewSummaryRecord):
+    """Full saved review record including result, optional trace, and optional code."""
+
+    code: Optional[str] = None
+    result: ReviewResult
+    trace: Optional[list[AgentEvent]] = None
+
+
+class DeleteReviewResponse(BaseModel):
+    """Response after deleting one or more saved reviews."""
+
+    deleted: int

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const DEFAULT_MAX_CODE_CHARS = 20000
+const RETRY_INTERVAL_MS = 5000
 
 export function useBackendStatus(apiBaseUrl = '') {
   const [backendStatus, setBackendStatus] = useState('checking')
@@ -8,45 +9,69 @@ export function useBackendStatus(apiBaseUrl = '') {
   const [modelName, setModelName] = useState('')
   const [maxCodeChars, setMaxCodeChars] = useState(DEFAULT_MAX_CODE_CHARS)
 
-  useEffect(() => {
-    let cancelled = false
+  const checkBackendStatus = useCallback(async () => {
+    try {
+      const healthRes = await fetch(`${apiBaseUrl}/health`)
+      if (!healthRes.ok) {
+        throw new Error(`HTTP ${healthRes.status}`)
+      }
+      const healthData = await healthRes.json()
+      const isConnected = healthData?.status === 'ok'
+      setBackendStatus(isConnected ? 'connected' : 'disconnected')
 
-    async function loadStatus() {
-      try {
-        const healthRes = await fetch(`${apiBaseUrl}/health`)
-        if (!healthRes.ok) {
-          throw new Error(`HTTP ${healthRes.status}`)
-        }
-        const healthData = await healthRes.json()
-        const isConnected = healthData?.status === 'ok'
-        if (!cancelled) {
-          setBackendStatus(isConnected ? 'connected' : 'disconnected')
-        }
-
-        if (isConnected) {
-          const configRes = await fetch(`${apiBaseUrl}/config/status`)
-          if (configRes.ok && !cancelled) {
-            const cfg = await configRes.json()
-            setLlmMode(cfg.mock_mode ? 'mock' : 'live')
-            setModelName(cfg.model || '')
-            if (typeof cfg.max_code_chars === 'number') {
-              setMaxCodeChars(cfg.max_code_chars)
-            }
+      if (isConnected) {
+        const configRes = await fetch(`${apiBaseUrl}/config/status`)
+        if (configRes.ok) {
+          const cfg = await configRes.json()
+          setLlmMode(cfg.mock_mode ? 'mock' : 'live')
+          setModelName(cfg.model || '')
+          if (typeof cfg.max_code_chars === 'number') {
+            setMaxCodeChars(cfg.max_code_chars)
           }
         }
-      } catch {
-        if (!cancelled) {
-          setBackendStatus('disconnected')
-          setLlmMode(null)
-        }
+      } else {
+        setLlmMode(null)
       }
-    }
-
-    loadStatus()
-    return () => {
-      cancelled = true
+      return isConnected
+    } catch {
+      setBackendStatus('disconnected')
+      setLlmMode(null)
+      return false
     }
   }, [apiBaseUrl])
 
-  return { backendStatus, llmMode, modelName, maxCodeChars }
+  useEffect(() => {
+    let active = true
+
+    async function runInitialCheck() {
+      const ok = await checkBackendStatus()
+      if (!active) {
+        return
+      }
+      void ok
+    }
+
+    runInitialCheck()
+    return () => {
+      active = false
+    }
+  }, [checkBackendStatus])
+
+  useEffect(() => {
+    if (backendStatus !== 'disconnected') {
+      return undefined
+    }
+    const timer = setInterval(() => {
+      void checkBackendStatus()
+    }, RETRY_INTERVAL_MS)
+    return () => clearInterval(timer)
+  }, [backendStatus, checkBackendStatus])
+
+  return {
+    backendStatus,
+    llmMode,
+    modelName,
+    maxCodeChars,
+    refreshBackendStatus: checkBackendStatus,
+  }
 }

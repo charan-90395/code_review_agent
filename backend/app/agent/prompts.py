@@ -113,7 +113,9 @@ def build_planner_prompts(
     system = (
         "You are the Lead Orchestrator for an automated code review pipeline. "
         "Decide which specialist reviewers (bug, security, performance, style) should run, "
-        "which chunk indices (0-based) matter most, and give a concise one-line reason per choice.\n"
+        "which chunk indices (0-based) matter most, and give a concise one-line reason per choice. "
+        "Always include 'performance' whenever the code contains loops (for/while), nested loops, "
+        "repeated membership checks, or heavy data handling.\n"
         f"{PROMPT_INJECTION_DEFENSE}"
     )
     chunk_summaries = [

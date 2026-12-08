@@ -564,3 +564,15 @@
   color: var(--text-muted);
   padding: 0.35rem 0 0;
 }
+
+.saved-view-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: 0;
+}
+
+.saved-no-code-note {
+  color: var(--text-muted);
+}

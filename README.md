@@ -128,6 +128,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File D:\codereview\scripts\check.
 | `POST /review/stream` | Streams live `AgentEvent` updates via SSE, ending with `event: result` |
 | `GET /samples` | Lists demo samples (`buggy_app`, `sample_diff`, `clean_app`) |
 | `GET /samples/{id}` | Returns sample metadata and content (with path-traversal protection) |
+| `GET /reviews` | Lists saved review history (paginated, newest first, filterable) |
+| `GET /reviews/{id}` | Returns full saved review (`result`, `trace`, `code` if stored) |
+| `DELETE /reviews/{id}` | Deletes a single saved review |
+| `DELETE /reviews?confirm=true` | Deletes all saved reviews |
+| `GET / PUT /settings/history` | Reads or updates `{store_code: bool}` privacy setting |
+
+### Review History & Privacy
+
+Finished reviews (including degraded runs) are automatically saved to a local SQLite database (`REVIEW_DB_PATH`, defaulting to `backend/data/reviews.db`). Use the **History** button in the header to browse, filter, reopen (read-only), or compare two reviews. Enabling **Don't store my code** in the History drawer strips source code and `fixed_code` patches from saved records; API keys are never stored.
 
 See [docs/API.md](docs/API.md) for payload schemas and `MOCK_FAIL_AGENTS` details.
 

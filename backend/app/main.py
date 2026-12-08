@@ -1,10 +1,11 @@
 import asyncio
 import contextlib
 import json
+import logging
 import threading
 from typing import Any, AsyncIterator
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 
@@ -15,14 +16,27 @@ from app.review_guard import ReviewBusyError, review_guard
 from app.samples_catalog import get_sample, list_samples
 from app.schemas import (
     ConfigStatusResponse,
+    DeleteReviewResponse,
     Finding,
+    HistorySettings,
     LLMTestRequest,
     LLMTestResponse,
     ReviewApiResponse,
+    ReviewDetailRecord,
+    ReviewListResponse,
     ReviewRequest,
     SampleDetail,
     SampleSummary,
     ToolsAnalyzeResponse,
+)
+from app.storage import (
+    delete_all_reviews,
+    delete_review,
+    get_history_settings,
+    get_review,
+    list_reviews,
+    save_review,
+    update_history_settings,
 )
 from app.tools import (
     chunk_code,
@@ -31,6 +45,8 @@ from app.tools import (
     run_bandit,
     run_ruff,
 )
+
+logger = logging.getLogger(__name__)
 
 HEARTBEAT_INTERVAL_SECONDS = 10.0
 
@@ -195,6 +211,17 @@ def review_code(request: ReviewRequest) -> ReviewApiResponse:
     finally:
         review_guard.release()
 
+    try:
+        save_review(
+            request=request,
+            result=result,
+            trace=trace,
+            model="mock-reviewer-v1" if cfg.mock_mode else cfg.gemini_model,
+            provider=cfg.effective_provider,
+        )
+    except Exception as exc:
+        logger.warning("Failed to save review history: %s", exc)
+
     return ReviewApiResponse(**result.model_dump(), trace=trace)
 
 
@@ -241,6 +268,7 @@ async def review_code_stream(
     worker_thread.start()
 
     async def event_generator() -> AsyncIterator[str]:
+        collected_trace: list[AgentEvent] = []
         try:
             while True:
                 if await raw_request.is_disconnected():
@@ -268,9 +296,26 @@ async def review_code_stream(
                     break
 
                 evt: AgentEvent = payload
+                collected_trace.append(evt)
                 yield _format_sse(evt.type, evt.model_dump_json())
 
                 if evt.type == "done" and evt.data is not None:
+                    try:
+                        save_review(
+                            request=request,
+                            result=evt.data,
+                            trace=collected_trace,
+                            model="mock-reviewer-v1" if cfg.mock_mode else cfg.gemini_model,
+                            provider=cfg.effective_provider,
+                        )
+                    except Exception as exc:
+                        logger.warning("Failed to save streamed review history: %s", exc)
+                        warn_evt = make_event(
+                            "warning",
+                            "storage",
+                            "Could not save review history",
+                        )
+                        yield _format_sse("warning", warn_evt.model_dump_json())
                     yield _format_sse("result", json.dumps(evt.data))
         finally:
             cancel_event.set()
@@ -300,3 +345,70 @@ def get_sample_by_id(sample_id: str) -> SampleDetail:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@app.get("/reviews", response_model=ReviewListResponse)
+def get_reviews(
+    limit: int = 20,
+    offset: int = 0,
+    q: str | None = None,
+    degraded: bool | None = None,
+    language: str | None = None,
+    since: str | None = None,
+) -> ReviewListResponse:
+    """List saved reviews (newest first, paginated, without large result/trace payloads)."""
+    return list_reviews(
+        limit=limit,
+        offset=offset,
+        q=q,
+        degraded=degraded,
+        language=language,
+        since=since,
+    )
+
+
+@app.get("/reviews/{review_id}", response_model=ReviewDetailRecord)
+def get_review_by_id(review_id: str) -> ReviewDetailRecord:
+    """Return full saved review record by UUID."""
+    try:
+        record = get_review(review_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if record is None:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    return record
+
+
+@app.delete("/reviews/{review_id}", response_model=DeleteReviewResponse)
+def delete_review_by_id(review_id: str) -> DeleteReviewResponse:
+    """Delete a single saved review by UUID."""
+    try:
+        deleted = delete_review(review_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=404, detail="Review not found.")
+    return DeleteReviewResponse(deleted=1)
+
+
+@app.delete("/reviews", response_model=DeleteReviewResponse)
+def clear_reviews(confirm: bool = Query(default=False)) -> DeleteReviewResponse:
+    """Delete all saved reviews (requires confirm=true)."""
+    if not confirm:
+        raise HTTPException(
+            status_code=400,
+            detail="Query parameter confirm=true is required to delete all reviews.",
+        )
+    return delete_all_reviews()
+
+
+@app.get("/settings/history", response_model=HistorySettings)
+def read_history_settings() -> HistorySettings:
+    """Return current review history privacy settings."""
+    return get_history_settings()
+
+
+@app.put("/settings/history", response_model=HistorySettings)
+def save_history_settings(payload: HistorySettings) -> HistorySettings:
+    """Update review history privacy settings."""
+    return update_history_settings(payload.store_code)
