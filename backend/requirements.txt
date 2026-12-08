@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-dotenv
+pydantic
+google-genai
+ruff
+bandit
+pytest

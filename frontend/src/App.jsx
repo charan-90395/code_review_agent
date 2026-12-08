@@ -1,0 +1,316 @@
+import { useCallback, useState } from 'react'
+import './App.css'
+import { AgentTraceTab } from './components/AgentTraceTab'
+import { CodeInputPanel } from './components/CodeInputPanel'
+import { FindingsTab } from './components/FindingsTab'
+import { Header } from './components/Header'
+import { HowItWorks } from './components/HowItWorks'
+import { AVAILABLE_FIXTURES } from './fixtures'
+import { useBackendStatus } from './hooks/useBackendStatus'
+import { useLiveReview } from './hooks/useLiveReview'
+import { useReplay } from './hooks/useReplay'
+import { useSamples } from './hooks/useSamples'
+import { useTheme } from './hooks/useTheme'
+import { formatElapsed } from './lib/reviewHelpers'
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
+
+function App() {
+  const { theme, toggleTheme } = useTheme()
+  const [helpOpen, setHelpOpen] = useState(false)
+
+  const { backendStatus, llmMode, modelName, maxCodeChars } =
+    useBackendStatus(API_BASE_URL)
+  const {
+    samples,
+    samplesLoading,
+    samplesError,
+    selectedSampleId,
+    sampleContentLoading,
+    selectSample,
+    clearSelectedSample,
+  } = useSamples({ apiBaseUrl: API_BASE_URL, backendStatus })
+
+  const {
+    reviewState,
+    dispatch,
+    elapsedMs,
+    idleSeconds,
+    runSeq,
+    runError,
+    canRetry,
+    cooldownSeconds,
+    startLiveReview,
+    stopLiveReview,
+    resetReview,
+    clearRunError,
+    beginActivityTracking,
+    touchActivity,
+  } = useLiveReview(API_BASE_URL)
+
+  const [code, setCode] = useState('')
+  const [filename, setFilename] = useState('snippet.py')
+  const [language, setLanguage] = useState('python')
+  const [mode, setMode] = useState('code')
+  const [highlightedRange, setHighlightedRange] = useState(null)
+  const [activeTab, setActiveTab] = useState('trace')
+
+  const isRunning = reviewState.status === 'running'
+
+  const handleBeforeReplayStart = useCallback(() => {
+    setHighlightedRange(null)
+    setActiveTab('trace')
+    beginActivityTracking()
+  }, [beginActivityTracking])
+
+  const {
+    selectedFixtureId,
+    setSelectedFixtureId,
+    replaySpeed,
+    setReplaySpeed,
+    startReplay,
+    stopReplay,
+  } = useReplay({
+    dispatch,
+    isRunning,
+    onBeforeStart: handleBeforeReplayStart,
+    onEventDispatched: touchActivity,
+  })
+
+  async function handleSelectSample(sampleId) {
+    setHighlightedRange(null)
+    clearRunError()
+    const detail = await selectSample(sampleId)
+    if (detail) {
+      setCode(detail.content || '')
+      setFilename(detail.filename || 'snippet.py')
+      setLanguage(detail.language || 'python')
+      setMode(detail.mode === 'diff' ? 'diff' : 'code')
+    }
+  }
+
+  function handleClear() {
+    if (isRunning) {
+      return
+    }
+    stopReplay()
+    clearSelectedSample()
+    setCode('')
+    setFilename('snippet.py')
+    setLanguage('python')
+    setMode('code')
+    setHighlightedRange(null)
+    resetReview()
+  }
+
+  function handleRunReview() {
+    if (isRunning) {
+      return
+    }
+    stopReplay()
+    setHighlightedRange(null)
+    setActiveTab('trace')
+    startLiveReview({ code, filename, language, mode })
+  }
+
+  function handleJumpToLines(lineStart, lineEnd) {
+    if (!lineStart) {
+      return
+    }
+    setHighlightedRange({
+      start: lineStart,
+      end: lineEnd || lineStart,
+    })
+  }
+
+  const findingsCount =
+    reviewState.result?.findings?.length ?? reviewState.liveFindings.length
+  const totalDurationMs = reviewState.result?.duration_ms ?? elapsedMs
+
+  return (
+    <div className="app-shell">
+      <Header
+        backendStatus={backendStatus}
+        llmMode={llmMode}
+        modelName={modelName}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        helpOpen={helpOpen}
+        onToggleHelp={() => setHelpOpen((prev) => !prev)}
+      />
+
+      <HowItWorks
+        open={helpOpen}
+        onToggle={() => setHelpOpen((prev) => !prev)}
+      />
+
+      <main className="workspace-grid">
+        <CodeInputPanel
+          code={code}
+          onCodeChange={(next) => {
+            setCode(next)
+            setHighlightedRange(null)
+            clearRunError()
+          }}
+          filename={filename}
+          onFilenameChange={setFilename}
+          language={language}
+          onLanguageChange={setLanguage}
+          mode={mode}
+          onModeChange={setMode}
+          maxCodeChars={maxCodeChars}
+          samples={samples}
+          selectedSampleId={selectedSampleId}
+          onSelectSample={handleSelectSample}
+          samplesLoading={samplesLoading}
+          samplesError={samplesError}
+          sampleContentLoading={sampleContentLoading}
+          highlightedRange={highlightedRange}
+          isRunning={isRunning}
+          cooldownSeconds={cooldownSeconds}
+          runError={runError}
+          canRetry={canRetry}
+          onClear={handleClear}
+          onRunReviewClick={handleRunReview}
+          onStopClick={stopLiveReview}
+          onRetryClick={handleRunReview}
+        />
+
+        <section className="panel results-panel" aria-label="Review results">
+          <div className="results-toolbar">
+            <div className="tabs-bar" role="tablist" aria-label="Result views">
+              <button
+                type="button"
+                role="tab"
+                id="tab-trace"
+                aria-selected={activeTab === 'trace'}
+                aria-controls="panel-trace"
+                className={`tab-btn ${activeTab === 'trace' ? 'active' : ''}`}
+                onClick={() => setActiveTab('trace')}
+              >
+                Agent trace
+                {reviewState.events.length > 0 && (
+                  <span className="tab-count">{reviewState.events.length}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                role="tab"
+                id="tab-findings"
+                aria-selected={activeTab === 'findings'}
+                aria-controls="panel-findings"
+                className={`tab-btn ${activeTab === 'findings' ? 'active' : ''}`}
+                onClick={() => setActiveTab('findings')}
+              >
+                Findings
+                {findingsCount > 0 && (
+                  <span className="tab-count">{findingsCount}</span>
+                )}
+              </button>
+            </div>
+
+            {AVAILABLE_FIXTURES.length > 0 && (
+              <div className="demo-controls">
+                <select
+                  className="select-input demo-select"
+                  aria-label="Demo fixture"
+                  value={selectedFixtureId}
+                  disabled={isRunning}
+                  onChange={(e) => setSelectedFixtureId(e.target.value)}
+                >
+                  {AVAILABLE_FIXTURES.map((fixture) => (
+                    <option key={fixture.id} value={fixture.id}>
+                      {fixture.label}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="select-input speed-select"
+                  aria-label="Replay speed"
+                  value={replaySpeed}
+                  disabled={isRunning}
+                  onChange={(e) => setReplaySpeed(Number(e.target.value))}
+                >
+                  <option value={1}>1x</option>
+                  <option value={2}>2x</option>
+                </select>
+                <button
+                  type="button"
+                  className="btn-secondary btn-compact"
+                  disabled={isRunning}
+                  onClick={startReplay}
+                >
+                  Load demo result
+                </button>
+              </div>
+            )}
+          </div>
+
+          {reviewState.status !== 'idle' && reviewState.sourceLabel && (
+            <div className="replay-status-bar">
+              <span
+                className={`tag ${
+                  reviewState.sourceLabel === 'Live stream'
+                    ? 'tag-live'
+                    : 'tag-demo'
+                }`}
+              >
+                {reviewState.sourceLabel}
+              </span>
+              <span className="replay-status-meta">
+                {reviewState.status === 'running'
+                  ? `Running · ${formatElapsed(elapsedMs)}`
+                  : reviewState.status === 'done'
+                    ? `Completed in ${formatElapsed(totalDurationMs)} · ${
+                        reviewState.result?.llm_calls_used ?? 0
+                      } LLM calls`
+                    : reviewState.status === 'cancelled'
+                      ? `Review cancelled · ${formatElapsed(elapsedMs)}`
+                      : `Stopped with error · ${formatElapsed(elapsedMs)}`}
+              </span>
+            </div>
+          )}
+
+          <div className="results-body">
+            {activeTab === 'trace' ? (
+              <div
+                id="panel-trace"
+                role="tabpanel"
+                aria-labelledby="tab-trace"
+              >
+                <AgentTraceTab
+                  key={runSeq}
+                  state={reviewState}
+                  idleSeconds={idleSeconds}
+                  canRetry={canRetry}
+                  onStopClick={stopLiveReview}
+                  onRetryClick={handleRunReview}
+                />
+              </div>
+            ) : (
+              <div
+                id="panel-findings"
+                role="tabpanel"
+                aria-labelledby="tab-findings"
+              >
+                <FindingsTab
+                  state={reviewState}
+                  filename={filename}
+                  highlightedRange={highlightedRange}
+                  onJumpToLines={handleJumpToLines}
+                />
+              </div>
+            )}
+          </div>
+        </section>
+      </main>
+
+      <footer className="app-footer">
+        Safety: Submitted code is analyzed statically as untrusted data and is
+        never executed.
+      </footer>
+    </div>
+  )
+}
+
+export default App
