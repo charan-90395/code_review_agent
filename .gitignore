@@ -22,6 +22,11 @@ dist-ssr/
 # Local package caches on D drive
 .cache/
 
+# Eval results (keep only the mock baseline)
+evals/results/*
+!evals/results/baseline_mock.md
+!evals/results/baseline_mock.json
+
 # IDE & OS
 .vscode/
 .idea/
